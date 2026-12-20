@@ -1,0 +1,19 @@
+{
+  "name": "استودیو دیجیتال | خدمات طراحی و رشد آنلاین",
+  "short_name": "استودیو دیجیتال",
+  "description": "نمایش خدمات، برآورد پروژه و پیگیری سفارش در استودیو دیجیتال",
+  "lang": "fa",
+  "dir": "rtl",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f7f9fd",
+  "theme_color": "#17365f",
+  "icons": [
+    { "src": "/app-icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ],
+  "shortcuts": [
+    { "name": "شروع برآورد", "url": "/estimate", "icons": [{ "src": "/app-icon.svg", "sizes": "any", "type": "image/svg+xml" }] },
+    { "name": "پنل مشتری", "url": "/account", "icons": [{ "src": "/app-icon.svg", "sizes": "any", "type": "image/svg+xml" }] }
+  ]
+}
