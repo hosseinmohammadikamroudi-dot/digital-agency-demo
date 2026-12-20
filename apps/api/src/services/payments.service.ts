@@ -1,0 +1,241 @@
+import type { PaymentCreateInput, PaymentCreateResponse } from '@agency/shared'
+import { eq } from 'drizzle-orm'
+import type { AppConfig } from '../config/env'
+import { invoices, orderMessages, payments, type OrderRow } from '../db/schema'
+import { BadRequestError, ConflictError, ServiceUnavailableError } from '../lib/errors'
+import type { AuthContext } from './auth.service'
+import type { AppDeps } from './context'
+import { findOrderById, findOrderForAuth, toPaymentDto } from './orders.service'
+import type { PaymentGatewayId } from '../providers/payment'
+
+type PaymentRow = typeof payments.$inferSelect
+
+function buildWebRedirect(config: AppConfig, params: Record<string, string>): string {
+  const url = new URL('/customer', config.PUBLIC_WEB_URL)
+  for (const [key, value] of Object.entries(params)) {
+    url.searchParams.set(key, value)
+  }
+  return url.toString()
+}
+
+function failureRedirect(config: AppConfig, orderCode: string | undefined, reason: string): string {
+  return buildWebRedirect(config, {
+    payment: 'failed',
+    ...(orderCode ? { order: orderCode } : {}),
+    reason,
+  })
+}
+
+function successRedirect(config: AppConfig, orderCode: string, refId?: string): string {
+  return buildWebRedirect(config, {
+    payment: 'success',
+    order: orderCode,
+    ...(refId ? { ref: refId } : {}),
+  })
+}
+
+export async function createOrderPayment(
+  deps: AppDeps,
+  auth: AuthContext,
+  orderId: string,
+  input: PaymentCreateInput,
+): Promise<PaymentCreateResponse> {
+  const order = await findOrderForAuth(deps, auth, orderId)
+  if (order.status === 'cancelled') {
+    throw new ConflictError('order_cancelled', 'برای سفارش لغوشده امکان ثبت پرداخت وجود ندارد.')
+  }
+
+  const provider: PaymentGatewayId | 'manual' =
+    input.provider ?? (deps.paymentGateways.zarinpal ? 'zarinpal' : deps.paymentGateways.idpay ? 'idpay' : 'manual')
+  const amount = input.amount ?? Number(order.total)
+  if (amount <= 0) {
+    throw new BadRequestError('invalid_amount', 'مبلغ پرداخت باید بیشتر از صفر باشد.')
+  }
+  if (amount > Number(order.total)) {
+    throw new BadRequestError('amount_exceeds_total', 'مبلغ پرداخت نمی‌تواند بیشتر از مبلغ سفارش باشد.')
+  }
+
+  if (provider === 'manual') {
+    const [payment] = await deps.db
+      .insert(payments)
+      .values({ orderId: order.id, amount, provider: 'manual', status: 'pending' })
+      .returning()
+    return { payment: toPaymentDto(payment), paymentUrl: null }
+  }
+
+  const gateway = deps.paymentGateways[provider]
+  if (!gateway) {
+    throw new ServiceUnavailableError('payment_not_configured', 'درگاه پرداخت انتخاب‌شده پیکربندی نشده است.')
+  }
+
+  const callbackUrl = `${deps.config.PUBLIC_API_URL}${deps.config.API_PREFIX}/payments/callback/${provider}`
+  const result = await gateway.request({
+    amountToman: amount,
+    orderId: order.id,
+    orderCode: order.code,
+    callbackUrl,
+    description: `پرداخت سفارش ${order.code}`,
+    mobile: auth.user.phone,
+    email: auth.user.email ?? undefined,
+  })
+
+  const [payment] = await deps.db
+    .insert(payments)
+    .values({
+      orderId: order.id,
+      amount,
+      provider,
+      status: 'pending',
+      authority: result.authority,
+    })
+    .returning()
+
+  return { payment: toPaymentDto(payment), paymentUrl: result.paymentUrl }
+}
+
+async function finalizePaymentSuccess(
+  deps: AppDeps,
+  payment: PaymentRow,
+  order: OrderRow,
+  refId: string | undefined,
+): Promise<void> {
+  const now = new Date()
+  await deps.db.transaction(async (tx) => {
+    await tx
+      .update(payments)
+      .set({
+        status: 'paid',
+        paidAt: now,
+        receipt: refId ?? null,
+        providerRef: refId ?? null,
+      })
+      .where(eq(payments.id, payment.id))
+
+    await tx.insert(invoices).values({
+      orderId: order.id,
+      number: `INV-${order.code}-${payment.id.slice(0, 8).toUpperCase()}`,
+      amount: Number(payment.amount),
+      status: 'paid',
+      issuedAt: now,
+      paidAt: now,
+    })
+
+    const amountLabel = new Intl.NumberFormat('fa-IR').format(Number(payment.amount))
+    await tx.insert(orderMessages).values({
+      orderId: order.id,
+      sender: 'system',
+      body: `پرداخت به مبلغ ${amountLabel} تومان با موفقیت ثبت شد.${refId ? ` کد پیگیری: ${refId}` : ''}`,
+    })
+  })
+}
+
+async function markPaymentFailed(deps: AppDeps, payment: PaymentRow): Promise<void> {
+  await deps.db.update(payments).set({ status: 'failed' }).where(eq(payments.id, payment.id))
+}
+
+async function findPaymentByAuthority(
+  deps: AppDeps,
+  provider: PaymentGatewayId,
+  authority: string,
+): Promise<PaymentRow | null> {
+  const [row] = await deps.db.select().from(payments).where(eq(payments.authority, authority)).limit(5)
+  return row && row.provider === provider ? row : null
+}
+
+export async function handleZarinpalCallback(
+  deps: AppDeps,
+  query: { Authority?: string; Status?: string },
+): Promise<string> {
+  const { config } = deps
+  if (!query.Authority) {
+    return failureRedirect(config, undefined, 'missing_authority')
+  }
+  const payment = await findPaymentByAuthority(deps, 'zarinpal', query.Authority)
+  if (!payment) {
+    return failureRedirect(config, undefined, 'payment_not_found')
+  }
+  const order = await findOrderById(deps.db, payment.orderId)
+  if (!order) {
+    return failureRedirect(config, undefined, 'order_not_found')
+  }
+  if (payment.status === 'paid') {
+    return successRedirect(config, order.code, payment.receipt ?? undefined)
+  }
+  if (query.Status !== 'OK') {
+    await markPaymentFailed(deps, payment)
+    return failureRedirect(config, order.code, 'cancelled')
+  }
+
+  const gateway = deps.paymentGateways.zarinpal
+  if (!gateway) {
+    return failureRedirect(config, order.code, 'gateway_not_configured')
+  }
+
+  try {
+    const verification = await gateway.verify({
+      authority: query.Authority,
+      amountToman: Number(payment.amount),
+      orderId: order.id,
+      orderCode: order.code,
+    })
+    if (!verification.ok) {
+      await markPaymentFailed(deps, payment)
+      return failureRedirect(config, order.code, 'verify_failed')
+    }
+    await finalizePaymentSuccess(deps, payment, order, verification.refId)
+    return successRedirect(config, order.code, verification.refId)
+  } catch {
+    return failureRedirect(config, order.code, 'verify_error')
+  }
+}
+
+export async function handleIdpayCallback(
+  deps: AppDeps,
+  query: { id?: string; order_id?: string; status?: string; track_id?: string },
+): Promise<string> {
+  const { config } = deps
+  if (!query.id) {
+    return failureRedirect(config, undefined, 'missing_payment_id')
+  }
+  const payment = await findPaymentByAuthority(deps, 'idpay', query.id)
+  if (!payment) {
+    return failureRedirect(config, undefined, 'payment_not_found')
+  }
+  const order = await findOrderById(deps.db, payment.orderId)
+  if (!order) {
+    return failureRedirect(config, undefined, 'order_not_found')
+  }
+  if (query.order_id && query.order_id !== order.code) {
+    return failureRedirect(config, order.code, 'order_mismatch')
+  }
+  if (payment.status === 'paid') {
+    return successRedirect(config, order.code, payment.receipt ?? undefined)
+  }
+  if (query.status !== '100' && query.status !== '101') {
+    await markPaymentFailed(deps, payment)
+    return failureRedirect(config, order.code, 'cancelled')
+  }
+
+  const gateway = deps.paymentGateways.idpay
+  if (!gateway) {
+    return failureRedirect(config, order.code, 'gateway_not_configured')
+  }
+
+  try {
+    const verification = await gateway.verify({
+      authority: query.id,
+      amountToman: Number(payment.amount),
+      orderId: order.id,
+      orderCode: order.code,
+    })
+    if (!verification.ok) {
+      await markPaymentFailed(deps, payment)
+      return failureRedirect(config, order.code, 'verify_failed')
+    }
+    const refId = verification.refId ?? query.track_id
+    await finalizePaymentSuccess(deps, payment, order, refId)
+    return successRedirect(config, order.code, refId)
+  } catch {
+    return failureRedirect(config, order.code, 'verify_error')
+  }
+}

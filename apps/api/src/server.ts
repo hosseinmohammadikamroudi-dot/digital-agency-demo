@@ -1,0 +1,34 @@
+import { buildApp } from './app'
+import { loadConfig } from './config/env'
+
+async function main(): Promise<void> {
+  const config = loadConfig()
+  const app = await buildApp({ config })
+
+  const shutdown = async (signal: string): Promise<void> => {
+    app.log.info({ signal }, 'Shutting down API server')
+    try {
+      await app.close()
+      process.exit(0)
+    } catch (error) {
+      app.log.error({ err: error }, 'Error during shutdown')
+      process.exit(1)
+    }
+  }
+
+  process.on('SIGINT', () => {
+    void shutdown('SIGINT')
+  })
+  process.on('SIGTERM', () => {
+    void shutdown('SIGTERM')
+  })
+
+  try {
+    await app.listen({ host: config.HOST, port: config.PORT })
+  } catch (error) {
+    app.log.error({ err: error }, 'Failed to start API server')
+    process.exit(1)
+  }
+}
+
+void main()

@@ -8,6 +8,34 @@ on:
 jobs:
   quality:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: agency
+          POSTGRES_PASSWORD: agency_dev
+          POSTGRES_DB: agency
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U agency -d agency"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgres://agency:agency_dev@localhost:5432/agency
+      REDIS_URL: redis://localhost:6379/0
+      TEST_DATABASE_URL: postgres://agency:agency_dev@localhost:5432/agency_test
+      TEST_REDIS_URL: redis://localhost:6379/1
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -15,6 +43,12 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - name: Create test database
+        run: PGPASSWORD=agency_dev psql -h localhost -U agency -d agency -c 'CREATE DATABASE agency_test OWNER agency;'
+      - name: Migrate and seed development database
+        run: |
+          npm run db:migrate
+          npm run db:seed
       - run: npm run lint
       - run: npm run format:check
       - run: npm run typecheck

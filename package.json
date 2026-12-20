@@ -1,41 +1,42 @@
 {
-  "name": "digital-agency-showcase",
+  "name": "digital-agency-platform",
   "private": true,
-  "version": "0.7.0",
+  "version": "0.8.0",
   "type": "module",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
   "scripts": {
-    "dev": "vite",
-    "build": "tsc -b && vite build",
-    "preview": "vite preview",
-    "typecheck": "tsc -b --pretty",
+    "dev": "npm run dev -w @agency/web",
+    "dev:web": "npm run dev -w @agency/web",
+    "dev:api": "npm run dev -w @agency/api",
+    "build": "npm run build -w @agency/web && npm run build -w @agency/api",
+    "typecheck": "npm run typecheck --workspaces --if-present",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "test": "vitest run",
-    "test:watch": "vitest"
-  },
-  "dependencies": {
-    "lucide-react": "^0.468.0",
-    "react": "^19.0.0",
-    "react-dom": "^19.0.0"
+    "test": "npm run test --workspaces --if-present",
+    "test:watch": "npm run test:watch -w @agency/web",
+    "db:generate": "npm run db:generate -w @agency/api",
+    "db:migrate": "npm run db:migrate -w @agency/api",
+    "db:seed": "npm run db:seed -w @agency/api",
+    "db:studio": "npm run db:studio -w @agency/api",
+    "infra:up": "docker compose up -d",
+    "infra:down": "docker compose down"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
-    "@tailwindcss/vite": "^4.1.0",
-    "@types/react": "^19.0.0",
-    "@types/react-dom": "^19.0.0",
-    "@vitejs/plugin-react": "^5.0.0",
+    "@types/node": "^24.0.0",
     "eslint": "^10.17.0",
     "eslint-plugin-react-hooks": "^7.1.1",
     "eslint-plugin-react-refresh": "^0.5.8",
     "globals": "^17.15.0",
     "jsdom": "^31.3.0",
     "prettier": "^3.10.3",
-    "tailwindcss": "^4.1.0",
     "typescript": "^5.8.3",
     "typescript-eslint": "^8.76.0",
-    "vite": "^7.0.0",
     "vitest": "^5.1.2"
   }
 }

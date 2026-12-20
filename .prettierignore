@@ -3,5 +3,7 @@ dist/
 coverage/
 package-lock.json
 README.md
-src/styles.css
-public/
+docs/
+apps/web/src/styles.css
+apps/web/public/
+apps/api/drizzle/

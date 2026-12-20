@@ -1,0 +1,288 @@
+import { randomUUID } from 'node:crypto'
+import type { Permission } from '@agency/shared'
+import cors from '@fastify/cors'
+import helmet from '@fastify/helmet'
+import rateLimit from '@fastify/rate-limit'
+import swagger from '@fastify/swagger'
+import swaggerUi from '@fastify/swagger-ui'
+import Fastify, { type FastifyInstance, type FastifyRequest, type FastifyServerOptions } from 'fastify'
+import {
+  hasZodFastifySchemaValidationErrors,
+  jsonSchemaTransform,
+  serializerCompiler,
+  validatorCompiler,
+} from 'fastify-type-provider-zod'
+import Redis from 'ioredis'
+import { loadConfig, type AppConfig } from './config/env'
+import { createDatabase, type Database } from './db/client'
+import { AppError, ForbiddenError, TooManyRequestsError } from './lib/errors'
+import { API_VERSION } from './lib/http'
+import { createRedisKeys } from './lib/redis-keys'
+import { createPaymentGateways, type PaymentGatewayMap } from './providers/payment'
+import { createSmsProvider, type SmsProvider } from './providers/sms'
+import { createStorageProvider, type StorageProvider } from './providers/storage'
+import { registerAuthRoutes } from './routes/auth'
+import { registerCatalogRoutes } from './routes/catalog'
+import { registerEstimateRoutes } from './routes/estimates'
+import { registerHealthRoutes } from './routes/health'
+import { registerOrderRoutes } from './routes/orders'
+import { registerPaymentRoutes } from './routes/payments'
+import { registerQuoteRoutes } from './routes/quotes'
+import { registerUploadRoutes } from './routes/uploads'
+import { authenticate, hasPermission } from './services/auth.service'
+import type { AppDeps } from './services/context'
+import './types'
+
+export type BuildAppOptions = {
+  config?: AppConfig
+  db?: Database
+  redis?: Redis
+  sms?: SmsProvider
+  storage?: StorageProvider
+  paymentGateways?: PaymentGatewayMap
+  logger?: boolean | FastifyServerOptions['logger']
+}
+
+function resolveLogger(config: AppConfig): boolean | FastifyServerOptions['logger'] {
+  if (config.LOG_LEVEL === 'silent') return false
+  if (config.NODE_ENV === 'development') {
+    return {
+      level: config.LOG_LEVEL,
+      transport: {
+        target: 'pino-pretty',
+        options: { translateTime: 'SYS:standard', ignore: 'pid,hostname' },
+      },
+    }
+  }
+  return { level: config.LOG_LEVEL }
+}
+
+export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyInstance> {
+  const config = options.config ?? loadConfig()
+  const app = Fastify({
+    logger: options.logger ?? resolveLogger(config),
+    genReqId: () => randomUUID(),
+    trustProxy: config.TRUST_PROXY,
+    bodyLimit: 1024 * 1024,
+  })
+
+  app.setValidatorCompiler(validatorCompiler)
+  app.setSerializerCompiler(serializerCompiler)
+
+  const ownsDb = !options.db
+  const dbHandle = options.db ? { db: options.db, close: async () => undefined } : createDatabase(config.DATABASE_URL)
+
+  const ownsRedis = !options.redis
+  const redis =
+    options.redis ??
+    new Redis(config.REDIS_URL, {
+      maxRetriesPerRequest: 1,
+      connectTimeout: 3000,
+      retryStrategy: (times) => Math.min(times * 200, 2000),
+    })
+  redis.on('error', (error) => {
+    app.log.warn({ err: error }, 'Redis connection error')
+  })
+
+  const keys = createRedisKeys(config.REDIS_PREFIX)
+  const deps: AppDeps = {
+    config,
+    db: dbHandle.db,
+    redis,
+    keys,
+    sms: options.sms ?? createSmsProvider(config),
+    storage: options.storage ?? createStorageProvider(config),
+    paymentGateways: options.paymentGateways ?? createPaymentGateways(config),
+  }
+
+  app.decorate('deps', deps)
+  app.decorateRequest('auth', null)
+
+  app.addHook('onClose', async () => {
+    if (ownsRedis) {
+      try {
+        await redis.quit()
+      } catch {
+        redis.disconnect()
+      }
+    }
+    if (ownsDb) {
+      await dbHandle.close()
+    }
+  })
+
+  app.setErrorHandler((error, request, reply) => {
+    if (error instanceof AppError) {
+      return reply.code(error.statusCode).send({
+        error: {
+          code: error.code,
+          message: error.message,
+          ...(error.details !== undefined ? { details: error.details } : {}),
+        },
+      })
+    }
+
+    if (hasZodFastifySchemaValidationErrors(error)) {
+      return reply.code(400).send({
+        error: {
+          code: 'validation_error',
+          message: 'داده‌های ورودی معتبر نیستند.',
+          details: error.validation.map((item) => ({
+            path: item.instancePath,
+            message: item.message,
+            code: item.keyword,
+          })),
+        },
+      })
+    }
+
+    const fastifyError = error as {
+      statusCode?: unknown
+      code?: unknown
+      message?: unknown
+      validation?: unknown
+    }
+
+    if (fastifyError.validation) {
+      return reply.code(400).send({
+        error: {
+          code: 'validation_error',
+          message: 'داده‌های ورودی معتبر نیستند.',
+          details: fastifyError.validation,
+        },
+      })
+    }
+
+    const statusCode = typeof fastifyError.statusCode === 'number' ? fastifyError.statusCode : 500
+    if (statusCode >= 400 && statusCode < 500) {
+      return reply.code(statusCode).send({
+        error: {
+          code: typeof fastifyError.code === 'string' ? fastifyError.code : 'bad_request',
+          message: typeof fastifyError.message === 'string' ? fastifyError.message : 'درخواست نامعتبر است.',
+        },
+      })
+    }
+
+    request.log.error({ err: error }, 'Unhandled request error')
+    return reply.code(500).send({
+      error: {
+        code: 'internal_error',
+        message: 'خطای غیرمنتظره‌ای رخ داد. لطفاً دوباره تلاش کنید.',
+      },
+    })
+  })
+
+  app.setNotFoundHandler((_request, reply) => {
+    return reply.code(404).send({
+      error: { code: 'not_found', message: 'مسیر موردنظر پیدا نشد.' },
+    })
+  })
+
+  await app.register(helmet, {
+    contentSecurityPolicy: {
+      directives: {
+        defaultSrc: ["'self'"],
+        baseUri: ["'self'"],
+        fontSrc: ["'self'", 'https:', 'data:'],
+        formAction: ["'self'"],
+        frameAncestors: ["'self'"],
+        imgSrc: ["'self'", 'data:', 'validator.swagger.io'],
+        scriptSrc: ["'self'", "'unsafe-inline'"],
+        scriptSrcAttr: ["'unsafe-inline'"],
+        styleSrc: ["'self'", 'https:', "'unsafe-inline'"],
+      },
+    },
+  })
+
+  await app.register(cors, {
+    origin: config.CORS_ORIGIN.includes('*') ? true : config.CORS_ORIGIN,
+    methods: ['GET', 'POST', 'PATCH', 'PUT', 'DELETE', 'OPTIONS'],
+    allowedHeaders: ['Content-Type', 'Authorization'],
+    maxAge: 86_400,
+  })
+
+  await app.register(rateLimit, {
+    global: true,
+    max: 300,
+    timeWindow: '1 minute',
+    redis,
+    nameSpace: keys.rateLimit,
+    skipOnError: true,
+    errorResponseBuilder: () =>
+      new TooManyRequestsError('rate_limited', 'تعداد درخواست‌ها بیش از حد مجاز است. لطفاً کمی بعد تلاش کنید.'),
+  })
+
+  await app.register(swagger, {
+    openapi: {
+      openapi: '3.0.3',
+      info: {
+        title: 'Digital Agency Platform API',
+        description: 'API پلتفرم آژانس دیجیتال: احراز هویت پیامکی، کاتالوگ خدمات، برآورد قیمت، سفارش‌ها و پرداخت.',
+        version: API_VERSION,
+      },
+      servers: [{ url: config.PUBLIC_API_URL, description: 'API server' }],
+      components: {
+        securitySchemes: {
+          bearerAuth: {
+            type: 'http',
+            scheme: 'bearer',
+            description: 'توکن نشست که پس از تأیید کد پیامکی دریافت می‌شود.',
+          },
+        },
+      },
+      tags: [
+        { name: 'Health', description: 'بررسی سلامت سرویس' },
+        { name: 'Auth', description: 'ورود با کد پیامکی و پروفایل' },
+        { name: 'Catalog', description: 'خدمات، پرسش‌ها و پلن‌ها' },
+        { name: 'Quotes', description: 'محاسبه برآورد قیمت' },
+        { name: 'Estimates', description: 'برآوردهای ذخیره‌شده مشتری' },
+        { name: 'Orders', description: 'سفارش‌ها، گفت‌وگو و فایل‌ها' },
+        { name: 'Payments', description: 'پرداخت آنلاین و بازگشت از درگاه' },
+        { name: 'Uploads', description: 'آپلود مستقیم فایل' },
+      ],
+    },
+    transform: jsonSchemaTransform,
+  })
+
+  if (config.ENABLE_DOCS) {
+    await app.register(swaggerUi, {
+      routePrefix: '/docs',
+      uiConfig: { docExpansion: 'list', deepLinking: true },
+    })
+  }
+
+  app.decorate('authenticate', async (request: FastifyRequest) => {
+    const header = request.headers.authorization
+    const token = header?.startsWith('Bearer ') ? header.slice(7).trim() : undefined
+    request.auth = await authenticate(deps, token)
+  })
+
+  app.decorate('requirePermission', (permission: Permission) => {
+    return async (request: FastifyRequest) => {
+      const header = request.headers.authorization
+      const token = header?.startsWith('Bearer ') ? header.slice(7).trim() : undefined
+      const auth = await authenticate(deps, token)
+      request.auth = auth
+      if (!hasPermission(auth, permission)) {
+        throw new ForbiddenError()
+      }
+    }
+  })
+
+  registerHealthRoutes(app)
+
+  await app.register(
+    async (api) => {
+      await api.register(async (authApp) => registerAuthRoutes(authApp), { prefix: '/auth' })
+      await api.register(async (catalogApp) => registerCatalogRoutes(catalogApp), { prefix: '/catalog' })
+      await api.register(async (quoteApp) => registerQuoteRoutes(quoteApp), { prefix: '/quotes' })
+      await api.register(async (estimateApp) => registerEstimateRoutes(estimateApp), { prefix: '/estimates' })
+      await api.register(async (orderApp) => registerOrderRoutes(orderApp), { prefix: '/orders' })
+      await api.register(async (paymentApp) => registerPaymentRoutes(paymentApp), { prefix: '/payments' })
+      await api.register(async (uploadApp) => registerUploadRoutes(uploadApp), { prefix: '/uploads' })
+    },
+    { prefix: config.API_PREFIX },
+  )
+
+  return app
+}
