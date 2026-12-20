@@ -9,11 +9,29 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-    <meta name="description" content="از طراحی اختصاصی وب‌سایت تا سئو و بازاریابی دیجیتال؛ مسیر رشد آنلاین کسب‌وکار شما از اینجا شروع می‌شود." />
+    <meta
+      name="description"
+      content="از طراحی اختصاصی وب‌سایت تا سئو و بازاریابی دیجیتال؛ مسیر رشد آنلاین کسب‌وکار شما از اینجا شروع می‌شود."
+    />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;500;600;700;800;900&display=swap" rel="stylesheet" />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;500;600;700;800;900&display=swap"
+      rel="stylesheet"
+    />
     <title>استودیو دیجیتال | از ایده تا رشد آنلاین</title>
+    <script>
+      ;(function () {
+        try {
+          var isDark = window.localStorage.getItem('agency-theme') === 'dark'
+          document.documentElement.dataset.theme = isDark ? 'dark' : 'light'
+          var meta = document.querySelector('meta[name="theme-color"]')
+          if (meta) meta.setAttribute('content', isDark ? '#0c1728' : '#17365f')
+        } catch (error) {
+          document.documentElement.dataset.theme = 'light'
+        }
+      })()
+    </script>
   </head>
   <body>
     <div id="root"></div>

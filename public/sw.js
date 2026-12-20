@@ -1,4 +1,4 @@
-const CACHE_NAME = 'digital-agency-demo-v1'
+const CACHE_NAME = 'digital-agency-demo-v2'
 const SHELL_ASSETS = ['/favicon.svg', '/app-icon.svg', '/manifest.webmanifest']
 
 self.addEventListener('install', (event) => {

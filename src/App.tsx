@@ -9,13 +9,23 @@ import AdminPortal from './pages/AdminPortal'
 
 function App() {
   const [isDark, setIsDark] = useState(() => {
-    try { return window.localStorage.getItem('agency-theme') === 'dark' } catch { return false }
+    try {
+      return window.localStorage.getItem('agency-theme') === 'dark'
+    } catch {
+      return false
+    }
   })
   const pathname = window.location.pathname.replace(/\/+$/, '') || '/'
 
   useEffect(() => {
     document.documentElement.dataset.theme = isDark ? 'dark' : 'light'
-    try { window.localStorage.setItem('agency-theme', isDark ? 'dark' : 'light') } catch { /* storage is optional */ }
+    const themeColor = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')
+    if (themeColor) themeColor.content = isDark ? '#0c1728' : '#17365f'
+    try {
+      window.localStorage.setItem('agency-theme', isDark ? 'dark' : 'light')
+    } catch {
+      /* storage is optional */
+    }
   }, [isDark])
 
   useEffect(() => {
@@ -51,11 +61,25 @@ function App() {
       '/admin/roles': 'نقش‌ها و دسترسی‌ها | استودیو دیجیتال',
       '/admin/settings': 'تنظیمات مدیریت | استودیو دیجیتال',
     }
-    document.title = pageNames[pathname] || (pathname.startsWith('/account/orders/') ? 'جزئیات سفارش | استودیو دیجیتال' : pathname.startsWith('/services/') ? 'جزئیات خدمات | استودیو دیجیتال' : pathname.startsWith('/portfolio/') ? 'جزئیات نمونه‌کار | استودیو دیجیتال' : pathname.startsWith('/blog/') ? 'مقاله آموزشی | استودیو دیجیتال' : pathname.startsWith('/admin') ? 'پنل مدیریت | استودیو دیجیتال' : 'صفحه پیدا نشد | استودیو دیجیتال')
+    document.title =
+      pageNames[pathname] ||
+      (pathname.startsWith('/account/orders/')
+        ? 'جزئیات سفارش | استودیو دیجیتال'
+        : pathname.startsWith('/services/')
+          ? 'جزئیات خدمات | استودیو دیجیتال'
+          : pathname.startsWith('/portfolio/')
+            ? 'جزئیات نمونه‌کار | استودیو دیجیتال'
+            : pathname.startsWith('/blog/')
+              ? 'مقاله آموزشی | استودیو دیجیتال'
+              : pathname.startsWith('/admin')
+                ? 'پنل مدیریت | استودیو دیجیتال'
+                : 'صفحه پیدا نشد | استودیو دیجیتال')
     const description = document.querySelector<HTMLMetaElement>('meta[name="description"]')
-    if (description) description.content = pathname === '/'
-      ? 'از طراحی اختصاصی وب‌سایت تا سئو و بازاریابی دیجیتال؛ مسیر رشد آنلاین کسب‌وکار شما از اینجا شروع می‌شود.'
-      : 'خدمات طراحی وب‌سایت، UI/UX، سئو، تولید محتوا و بازاریابی دیجیتال با فرایند روشن و پیشنهاد متناسب با نیاز پروژه.'
+    if (description)
+      description.content =
+        pathname === '/'
+          ? 'از طراحی اختصاصی وب‌سایت تا سئو و بازاریابی دیجیتال؛ مسیر رشد آنلاین کسب‌وکار شما از اینجا شروع می‌شود.'
+          : 'خدمات طراحی وب‌سایت، UI/UX، سئو، تولید محتوا و بازاریابی دیجیتال با فرایند روشن و پیشنهاد متناسب با نیاز پروژه.'
   }, [pathname])
 
   useEffect(() => {
@@ -69,12 +93,26 @@ function App() {
 
   return (
     <div className="app-shell" id="home">
-      <a className="skip-to-content" href="#main-content">رفتن به محتوای اصلی</a>
-      {pathname.startsWith('/admin') ? <AdminPortal pathname={pathname} isDark={isDark} onToggleTheme={() => setIsDark((value) => !value)} /> : <>
-        <SiteHeader isDark={isDark} onToggleTheme={() => setIsDark((value) => !value)} />
-        <main id="main-content">{pathname === '/' ? <HomePage /> : pathname.startsWith('/account') ? <CustomerPortal pathname={pathname} /> : <MarketingPages pathname={pathname} />}</main>
-        <SiteFooter />
-      </>}
+      <a className="skip-to-content" href="#main-content">
+        رفتن به محتوای اصلی
+      </a>
+      {pathname.startsWith('/admin') ? (
+        <AdminPortal pathname={pathname} isDark={isDark} onToggleTheme={() => setIsDark((value) => !value)} />
+      ) : (
+        <>
+          <SiteHeader isDark={isDark} onToggleTheme={() => setIsDark((value) => !value)} />
+          <main id="main-content">
+            {pathname === '/' ? (
+              <HomePage />
+            ) : pathname.startsWith('/account') ? (
+              <CustomerPortal pathname={pathname} />
+            ) : (
+              <MarketingPages pathname={pathname} />
+            )}
+          </main>
+          <SiteFooter />
+        </>
+      )}
       <AssistantWidget />
     </div>
   )

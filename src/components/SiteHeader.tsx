@@ -18,31 +18,80 @@ const navigation = [
 export default function SiteHeader({ isDark, onToggleTheme }: SiteHeaderProps) {
   const [isMenuOpen, setIsMenuOpen] = useState(false)
   const [isMoreOpen, setIsMoreOpen] = useState(false)
-  const closeMenu = () => { setIsMenuOpen(false); setIsMoreOpen(false) }
+  const closeMenu = () => {
+    setIsMenuOpen(false)
+    setIsMoreOpen(false)
+  }
 
   return (
     <header className="site-header">
       <div className="container header-inner">
         <a className="brand" href="/" aria-label="صفحه اصلی استودیو دیجیتال" onClick={closeMenu}>
-          <span className="brand-mark" aria-hidden="true"><span /></span>
-          <span className="brand-copy"><strong>استودیو دیجیتال</strong><small>از ایده تا رشد آنلاین</small></span>
+          <span className="brand-mark" aria-hidden="true">
+            <span />
+          </span>
+          <span className="brand-copy">
+            <strong>استودیو دیجیتال</strong>
+            <small>از ایده تا رشد آنلاین</small>
+          </span>
         </a>
 
         <nav className={`main-nav ${isMenuOpen ? 'is-open' : ''}`} aria-label="ناوبری اصلی">
-          {navigation.map((item) => <a key={item.href} href={item.href} onClick={closeMenu}>{item.label}</a>)}
+          {navigation.map((item) => (
+            <a key={item.href} href={item.href} onClick={closeMenu}>
+              {item.label}
+            </a>
+          ))}
           <div className={`nav-more-wrap ${isMoreOpen ? 'is-open' : ''}`}>
-            <button type="button" className="nav-more" aria-expanded={isMoreOpen} onClick={() => setIsMoreOpen((open) => !open)}>بیشتر <ChevronDown size={14} /></button>
-            <div className="nav-more-menu"><a href="/blog" onClick={closeMenu}>وبلاگ و راهنما</a><a href="/faq" onClick={closeMenu}>پرسش‌های متداول</a><a href="/contact" onClick={closeMenu}>تماس با ما</a></div>
+            <button
+              type="button"
+              className="nav-more"
+              aria-expanded={isMoreOpen}
+              onClick={() => setIsMoreOpen((open) => !open)}
+            >
+              بیشتر <ChevronDown size={14} />
+            </button>
+            <div className="nav-more-menu">
+              <a href="/blog" onClick={closeMenu}>
+                وبلاگ و راهنما
+              </a>
+              <a href="/faq" onClick={closeMenu}>
+                پرسش‌های متداول
+              </a>
+              <a href="/contact" onClick={closeMenu}>
+                تماس با ما
+              </a>
+            </div>
           </div>
-          <a className="mobile-nav-cta" href="/estimate" onClick={closeMenu}>شروع برآورد پروژه <ArrowUpLeft size={16} /></a>
+          <a className="mobile-nav-cta" href="/estimate" onClick={closeMenu}>
+            شروع برآورد پروژه <ArrowUpLeft size={16} />
+          </a>
         </nav>
 
         <div className="header-actions">
           <PhaseSixQuickTools />
-          <button className="icon-button theme-toggle" onClick={onToggleTheme} aria-label={isDark ? 'فعال‌کردن حالت روشن' : 'فعال‌کردن حالت تاریک'} title={isDark ? 'حالت روشن' : 'حالت تاریک'}>{isDark ? <Sun size={18} /> : <Moon size={18} />}</button>
-          <a className="header-account-link" href="/account"><UserRound size={15} /> پنل مشتری</a>
-          <a className="button button-primary header-cta" href="/estimate">شروع یک پروژه <ArrowUpLeft size={17} /></a>
-          <button className="icon-button menu-toggle" onClick={() => setIsMenuOpen((open) => !open)} aria-label={isMenuOpen ? 'بستن منو' : 'بازکردن منو'} aria-expanded={isMenuOpen}><span className="menu-icon-label">{isMenuOpen ? <X size={21} /> : <Menu size={21} />}</span></button>
+          <button
+            className="icon-button theme-toggle"
+            onClick={onToggleTheme}
+            aria-label={isDark ? 'فعال‌کردن حالت روشن' : 'فعال‌کردن حالت تاریک'}
+            title={isDark ? 'حالت روشن' : 'حالت تاریک'}
+          >
+            {isDark ? <Sun size={18} /> : <Moon size={18} />}
+          </button>
+          <a className="header-account-link" href="/account">
+            <UserRound size={15} /> پنل مشتری
+          </a>
+          <a className="button button-primary header-cta" href="/estimate">
+            شروع یک پروژه <ArrowUpLeft size={17} />
+          </a>
+          <button
+            className="icon-button menu-toggle"
+            onClick={() => setIsMenuOpen((open) => !open)}
+            aria-label={isMenuOpen ? 'بستن منو' : 'بازکردن منو'}
+            aria-expanded={isMenuOpen}
+          >
+            <span className="menu-icon-label">{isMenuOpen ? <X size={21} /> : <Menu size={21} />}</span>
+          </button>
         </div>
       </div>
     </header>

@@ -1,3 +1,5 @@
+import type { AnswerMap } from './pricing'
+
 export type DemoOrderStatus = 'submitted' | 'reviewing' | 'in_progress' | 'completed'
 
 export type DemoPayment = {
@@ -48,6 +50,7 @@ export type DemoOrder = {
   }
   services: string[]
   lineItems: { id: string; label: string; amount: number }[]
+  answers?: AnswerMap
   total: number
   monthly: number
   plan: string
@@ -104,6 +107,7 @@ export function createDemoOrder(input: {
   business: DemoOrder['business']
   services: string[]
   lineItems: DemoOrder['lineItems']
+  answers?: AnswerMap
   total: number
   monthly: number
   plan: string
@@ -124,6 +128,7 @@ export function createDemoOrder(input: {
     business: input.business,
     services: input.services,
     lineItems: input.lineItems,
+    answers: input.answers,
     total: input.total,
     monthly: input.monthly,
     plan: input.plan,
@@ -133,14 +138,51 @@ export function createDemoOrder(input: {
     progress: 10,
     nextAction: 'درخواست شما ثبت شده است؛ مرحله بعد بررسی نیازمندی‌ها توسط تیم استودیو است.',
     milestones: [
-      { id: 'request', title: 'دریافت درخواست', detail: 'اطلاعات و برآورد اولیه در پنل ثبت شد.', status: 'done', dateLabel: 'تکمیل‌شده' },
-      { id: 'review', title: 'بررسی نیازمندی‌ها', detail: 'دامنه پروژه و جزئیات خدمات بررسی می‌شود.', status: 'active', dateLabel: 'در انتظار بررسی' },
-      { id: 'proposal', title: 'پیشنهاد نهایی و توافق', detail: 'محدوده، زمان‌بندی و شرایط مالی نهایی می‌شوند.', status: 'upcoming', dateLabel: 'برنامه‌ریزی‌نشده' },
-      { id: 'execution', title: 'اجرا و بازبینی', detail: 'تحویل‌های میانی و بازخوردها در این مرحله ثبت می‌شوند.', status: 'upcoming', dateLabel: 'برنامه‌ریزی‌نشده' },
-      { id: 'delivery', title: 'تحویل و آموزش', detail: 'خروجی‌های توافق‌شده و راهنمای استفاده تحویل می‌شوند.', status: 'upcoming', dateLabel: 'برنامه‌ریزی‌نشده' },
+      {
+        id: 'request',
+        title: 'دریافت درخواست',
+        detail: 'اطلاعات و برآورد اولیه در پنل ثبت شد.',
+        status: 'done',
+        dateLabel: 'تکمیل‌شده',
+      },
+      {
+        id: 'review',
+        title: 'بررسی نیازمندی‌ها',
+        detail: 'دامنه پروژه و جزئیات خدمات بررسی می‌شود.',
+        status: 'active',
+        dateLabel: 'در انتظار بررسی',
+      },
+      {
+        id: 'proposal',
+        title: 'پیشنهاد نهایی و توافق',
+        detail: 'محدوده، زمان‌بندی و شرایط مالی نهایی می‌شوند.',
+        status: 'upcoming',
+        dateLabel: 'برنامه‌ریزی‌نشده',
+      },
+      {
+        id: 'execution',
+        title: 'اجرا و بازبینی',
+        detail: 'تحویل‌های میانی و بازخوردها در این مرحله ثبت می‌شوند.',
+        status: 'upcoming',
+        dateLabel: 'برنامه‌ریزی‌نشده',
+      },
+      {
+        id: 'delivery',
+        title: 'تحویل و آموزش',
+        detail: 'خروجی‌های توافق‌شده و راهنمای استفاده تحویل می‌شوند.',
+        status: 'upcoming',
+        dateLabel: 'برنامه‌ریزی‌نشده',
+      },
     ],
     payments: [],
-    messages: [{ id: `MSG-${Date.now()}`, body: 'درخواست شما با موفقیت در نسخه نمایشی ثبت شد. پیام‌ها در همین مرورگر نگهداری می‌شوند.', sender: 'agency', createdAt: now }],
+    messages: [
+      {
+        id: `MSG-${Date.now()}`,
+        body: 'درخواست شما با موفقیت در نسخه نمایشی ثبت شد. پیام‌ها در همین مرورگر نگهداری می‌شوند.',
+        sender: 'agency',
+        createdAt: now,
+      },
+    ],
     files: [],
   }
   persistDemoOrder(order)
@@ -154,7 +196,10 @@ export function addDemoPayment(orderId: string): DemoOrder | undefined {
   installmentAmounts.push(Math.max(0, order.total - installmentAmounts[0] - installmentAmounts[1]))
   const paidBefore = order.payments.reduce((sum, payment) => sum + payment.amount, 0)
   if (paidBefore >= order.total || order.total <= 0) return order
-  const amount = Math.min(installmentAmounts[order.payments.length] ?? order.total - paidBefore, order.total - paidBefore)
+  const amount = Math.min(
+    installmentAmounts[order.payments.length] ?? order.total - paidBefore,
+    order.total - paidBefore,
+  )
   const now = new Date().toISOString()
   order.payments.push({
     id: `PAY-${Date.now().toString().slice(-8)}`,
@@ -217,5 +262,5 @@ export function getPaidTotal(order: DemoOrder): number {
 }
 
 export function getOrderStatusLabel(status: DemoOrderStatus): string {
-  return ({ submitted: 'ثبت‌شده', reviewing: 'در حال بررسی', in_progress: 'در حال اجرا', completed: 'تحویل‌شده' })[status]
+  return { submitted: 'ثبت‌شده', reviewing: 'در حال بررسی', in_progress: 'در حال اجرا', completed: 'تحویل‌شده' }[status]
 }
