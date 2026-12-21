@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import { ArrowUpLeft, ChevronDown, Menu, Moon, Sun, UserRound, X } from 'lucide-react'
+import { ArrowUpLeft, ChevronDown, LogOut, Menu, Moon, Sun, UserRound, X } from 'lucide-react'
+import { useAuth } from '../auth/useAuth'
 import { PhaseSixQuickTools } from './PhaseSixTools'
 
 type SiteHeaderProps = {
@@ -16,11 +17,16 @@ const navigation = [
 ]
 
 export default function SiteHeader({ isDark, onToggleTheme }: SiteHeaderProps) {
+  const { status, user, isAdmin, logout } = useAuth()
   const [isMenuOpen, setIsMenuOpen] = useState(false)
   const [isMoreOpen, setIsMoreOpen] = useState(false)
   const closeMenu = () => {
     setIsMenuOpen(false)
     setIsMoreOpen(false)
+  }
+  const handleLogout = () => {
+    closeMenu()
+    void logout().then(() => window.location.assign('/'))
   }
 
   return (
@@ -78,9 +84,25 @@ export default function SiteHeader({ isDark, onToggleTheme }: SiteHeaderProps) {
           >
             {isDark ? <Sun size={18} /> : <Moon size={18} />}
           </button>
-          <a className="header-account-link" href="/account">
-            <UserRound size={15} /> پنل مشتری
-          </a>
+          {status === 'authenticated' && user ? (
+            <>
+              <a className="header-account-link" href={isAdmin ? '/admin' : '/account'} onClick={closeMenu}>
+                <UserRound size={15} /> {isAdmin ? 'پنل مدیریت' : 'پنل من'}
+              </a>
+              <button
+                className="icon-button header-logout"
+                onClick={handleLogout}
+                aria-label="خروج از حساب"
+                title="خروج از حساب"
+              >
+                <LogOut size={17} />
+              </button>
+            </>
+          ) : (
+            <a className="header-account-link" href="/login" onClick={closeMenu}>
+              <UserRound size={15} /> ورود / ثبت‌نام
+            </a>
+          )}
           <a className="button button-primary header-cta" href="/estimate">
             شروع یک پروژه <ArrowUpLeft size={17} />
           </a>

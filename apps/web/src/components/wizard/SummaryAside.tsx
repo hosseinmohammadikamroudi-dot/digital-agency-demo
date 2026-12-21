@@ -1,5 +1,5 @@
 import { Check, ShieldCheck } from 'lucide-react'
-import { formatMoney } from '../../data/demoStore'
+import { formatMoney } from '../../data/portalOrder'
 import type { Quote } from '../../data/pricing'
 
 type SummaryAsideProps = {
@@ -25,7 +25,7 @@ export default function SummaryAside({ quote }: SummaryAsideProps) {
       <small>تعرفه نمونه · پلن {quote.planLabel} · قابل تغییر با پاسخ‌ها</small>
       <div className="wizard-summary-foot">
         <ShieldCheck size={16} />
-        <span>بدون نیاز به ثبت‌نام اولیه</span>
+        <span>کاتالوگ و تعرفه از سرور استودیو خوانده می‌شود</span>
       </div>
     </aside>
   )

@@ -1,5 +1,5 @@
 import { ArrowUpLeft, BriefcaseBusiness, ChevronLeft, FolderOpen } from 'lucide-react'
-import { formatDate, formatMoney, type DemoOrder } from '../../data/demoStore'
+import { formatDate, formatMoney, type PortalOrder } from '../../data/portalOrder'
 import { statusClass, statusText } from './portalUiHelpers'
 
 export function EmptyState({
@@ -28,7 +28,7 @@ export function EmptyState({
   )
 }
 
-export default function OrderRow({ order }: { order: DemoOrder }) {
+export default function OrderRow({ order }: { order: PortalOrder }) {
   return (
     <a className="portal-order-row" href={`/account/orders/${order.id}`}>
       <span className="portal-order-icon">
@@ -37,7 +37,7 @@ export default function OrderRow({ order }: { order: DemoOrder }) {
       <span className="portal-order-main">
         <strong>{order.title}</strong>
         <small>
-          {order.id} · {formatDate(order.createdAt)}
+          {order.code} · {formatDate(order.createdAt)}
         </small>
       </span>
       <span className={`portal-status ${statusClass(order.status)}`}>{statusText(order.status)}</span>

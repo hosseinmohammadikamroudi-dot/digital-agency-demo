@@ -1,72 +1,178 @@
 import { useMemo, useState, type ChangeEvent, type FormEvent } from 'react'
 import {
+  AlertCircle,
   BadgeCheck,
   Bell,
   Check,
   ChevronLeft,
   ClipboardList,
   CreditCard,
+  Download,
   FileText,
   MessageCircle,
   Paperclip,
   Send,
   Upload,
 } from 'lucide-react'
+import { useCatalog } from '../../hooks/useCatalog'
+import { useCreatePayment, useDownloadOrderFile, useSendOrderMessage, useUploadOrderFile } from '../../hooks/useOrders'
+import { toApiError } from '../../lib/api/client'
 import {
-  addDemoFile,
-  addDemoMessage,
-  addDemoPayment,
+  PAYMENT_STATUS_LABELS,
   formatDate,
+  formatDateTime,
   formatFileSize,
   formatMoney,
   getPaidTotal,
-  type DemoOrder,
-} from '../../data/demoStore'
-import { getAdminQuestions } from '../../data/adminStore'
+  paymentStatusClass,
+  type PortalOrder,
+} from '../../data/portalOrder'
 import { describeOrderAnswers } from '../../data/orderAnswers'
 import { budgetLabels, statusClass, statusText, urgencyLabels } from './portalUiHelpers'
 
-export default function OrderDetail({ order, onRefresh }: { order: DemoOrder; onRefresh: () => void }) {
+const PAYMENT_FAILURE_REASONS: Record<string, string> = {
+  cancelled: 'پرداخت توسط شما لغو شد یا ناموفق بود.',
+  verify_failed: 'تأیید پرداخت توسط درگاه ناموفق بود.',
+  verify_error: 'خطایی در ارتباط با درگاه هنگام تأیید پرداخت رخ داد.',
+  gateway_not_configured: 'درگاه پرداخت در حال حاضر پیکربندی نشده است.',
+  payment_not_found: 'تراکنش پرداخت پیدا نشد.',
+  missing_authority: 'پاسخ درگاه ناقص بود.',
+  missing_payment_id: 'شناسه پرداخت از سوی درگاه ارسال نشد.',
+  order_mismatch: 'اطلاعات سفارش با تراکنش هم‌خوانی ندارد.',
+}
+
+function senderLabel(sender: PortalOrder['messages'][number]['sender']): string {
+  if (sender === 'customer') return 'شما'
+  if (sender === 'system') return 'سیستم'
+  return 'استودیو دیجیتال'
+}
+
+export default function OrderDetail({ order }: { order: PortalOrder }) {
   const [message, setMessage] = useState('')
+  const [localError, setLocalError] = useState<string | null>(null)
+  const [notice, setNotice] = useState<string | null>(null)
+  const catalogQuery = useCatalog()
+  const sendMessage = useSendOrderMessage(order.id)
+  const uploadFile = useUploadOrderFile(order.id)
+  const createPayment = useCreatePayment(order.id)
+  const downloadFile = useDownloadOrderFile(order.id)
+
+  const questions = useMemo(() => catalogQuery.data?.questions ?? [], [catalogQuery.data])
+  const pricingServices = catalogQuery.data?.pricingServices
   const paid = getPaidTotal(order)
   const due = Math.max(0, order.total - paid)
   const nextInstallment = order.payments.length + 1
-  const answerGroups = useMemo(() => describeOrderAnswers(order.answers, getAdminQuestions()), [order.answers])
+  const answerGroups = useMemo(
+    () => describeOrderAnswers(order.answers, questions, pricingServices),
+    [order.answers, questions, pricingServices],
+  )
 
-  const paymentDone = () => {
-    addDemoPayment(order.id)
-    onRefresh()
+  const query = useMemo(() => new URLSearchParams(window.location.search), [])
+  const justCreated = query.get('created') === '1'
+  const paymentResult = query.get('payment')
+  const paymentReason = query.get('reason')
+  const paymentRef = query.get('ref')
+
+  const run = async (action: () => Promise<void>) => {
+    setLocalError(null)
+    try {
+      await action()
+    } catch (error) {
+      setLocalError(toApiError(error).message)
+    }
   }
-  const sendMessage = (event: FormEvent<HTMLFormElement>) => {
+
+  const startPayment = () =>
+    run(async () => {
+      setNotice(null)
+      const result = await createPayment.mutateAsync({})
+      if (result.paymentUrl) {
+        window.location.assign(result.paymentUrl)
+        return
+      }
+      setNotice('درخواست پرداخت دستی ثبت شد. پس از تأیید کارشناس، وضعیت پرداخت و فاکتور به‌روزرسانی می‌شود.')
+    })
+
+  const send = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     const value = message.trim()
     if (!value) return
-    addDemoMessage(order.id, value)
-    setMessage('')
-    onRefresh()
+    void run(async () => {
+      await sendMessage.mutateAsync(value)
+      setMessage('')
+      setNotice('پیام شما ارسال شد.')
+    })
   }
-  const uploadFile = (event: ChangeEvent<HTMLInputElement>) => {
+
+  const upload = (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0]
-    if (file) addDemoFile(order.id, file)
     event.target.value = ''
-    onRefresh()
+    if (!file) return
+    void run(async () => {
+      setNotice(null)
+      await uploadFile.mutateAsync(file)
+      setNotice(`فایل «${file.name}» با موفقیت پیوست شد.`)
+    })
   }
+
+  const download = (fileId: string) =>
+    run(async () => {
+      const url = await downloadFile.mutateAsync(fileId)
+      window.open(url, '_blank', 'noopener,noreferrer')
+    })
 
   return (
     <>
-      {new URLSearchParams(window.location.search).get('created') === '1' && (
+      {justCreated && (
         <div className="portal-success-banner">
           <Check size={18} />
           <div>
-            <strong>سفارش نمایشی شما ثبت شد.</strong>
-            <span>شناسه پیگیری {order.id} است. این اطلاعات فقط در مرورگر فعلی ذخیره شده‌اند.</span>
+            <strong>سفارش شما با موفقیت ثبت شد.</strong>
+            <span>شناسه پیگیری {order.code} است. کارشناسان ما به‌زودی برای هماهنگی با شما تماس می‌گیرند.</span>
+          </div>
+        </div>
+      )}
+      {paymentResult === 'success' && (
+        <div className="portal-success-banner">
+          <BadgeCheck size={18} />
+          <div>
+            <strong>پرداخت با موفقیت تأیید شد.</strong>
+            <span>{paymentRef ? `کد پیگیری پرداخت: ${paymentRef}` : 'فاکتور پرداخت‌شده در بخش فاکتورها ثبت شد.'}</span>
+          </div>
+        </div>
+      )}
+      {paymentResult === 'failed' && (
+        <div className="portal-error-banner" role="alert">
+          <AlertCircle size={18} />
+          <div>
+            <strong>پرداخت انجام نشد.</strong>
+            <span>
+              {PAYMENT_FAILURE_REASONS[paymentReason ?? ''] ?? 'تراکنش ناموفق بود. می‌توانید دوباره تلاش کنید.'}
+            </span>
+          </div>
+        </div>
+      )}
+      {localError && (
+        <div className="portal-error-banner" role="alert">
+          <AlertCircle size={18} />
+          <div>
+            <strong>خطا در انجام عملیات</strong>
+            <span>{localError}</span>
+          </div>
+        </div>
+      )}
+      {notice && (
+        <div className="portal-success-banner" role="status">
+          <Check size={18} />
+          <div>
+            <strong>{notice}</strong>
           </div>
         </div>
       )}
       <div className="portal-breadcrumb">
         <a href="/account/orders">سفارش‌ها</a>
         <ChevronLeft size={14} />
-        <span>{order.id}</span>
+        <span>{order.code}</span>
       </div>
       <div className="portal-page-heading">
         <div>
@@ -76,7 +182,7 @@ export default function OrderDetail({ order, onRefresh }: { order: DemoOrder; on
           </span>
           <h2>{order.title}</h2>
           <p>
-            {order.id} · ثبت‌شده در {formatDate(order.createdAt)}
+            {order.code} · ثبت‌شده در {formatDate(order.createdAt)}
           </p>
         </div>
         <span className={`portal-status ${statusClass(order.status)}`}>{statusText(order.status)}</span>
@@ -169,32 +275,40 @@ export default function OrderDetail({ order, onRefresh }: { order: DemoOrder; on
             <div className="portal-card-heading">
               <div>
                 <h3>گفت‌وگو درباره سفارش</h3>
-                <p>پیام‌ها در فضای نمایشی همین مرورگر ذخیره می‌شوند.</p>
+                <p>پیام‌ها در سرور استودیو ذخیره می‌شوند و کارشناسان در همین گفت‌وگو پاسخ می‌دهند.</p>
               </div>
               <MessageCircle size={19} />
             </div>
             <div className="portal-chat-list">
-              {order.messages.map((item) => (
-                <article className={`portal-chat-message ${item.sender}`} key={item.id}>
-                  <span>{item.sender === 'customer' ? 'شما' : 'استودیو دیجیتال'}</span>
-                  <p>{item.body}</p>
-                  <small>
-                    {new Intl.DateTimeFormat('fa-IR', { dateStyle: 'medium', timeStyle: 'short' }).format(
-                      new Date(item.createdAt),
-                    )}
-                  </small>
-                </article>
-              ))}
+              {order.messages.length ? (
+                order.messages.map((item) => (
+                  <article className={`portal-chat-message ${item.sender}`} key={item.id}>
+                    <span>{senderLabel(item.sender)}</span>
+                    <p>{item.body}</p>
+                    <small>{formatDateTime(item.createdAt)}</small>
+                  </article>
+                ))
+              ) : (
+                <div className="portal-inline-empty">
+                  <MessageCircle size={18} />
+                  <span>هنوز پیامی برای این سفارش ثبت نشده است.</span>
+                </div>
+              )}
             </div>
-            <form className="portal-message-form" onSubmit={sendMessage}>
+            <form className="portal-message-form" onSubmit={send}>
               <input
                 value={message}
                 onChange={(event) => setMessage(event.target.value)}
                 placeholder="پیام خود را بنویسید..."
                 aria-label="متن پیام"
+                disabled={sendMessage.isPending}
               />
-              <button className="button button-primary" type="submit" disabled={!message.trim()}>
-                <Send size={16} /> ارسال پیام
+              <button
+                className="button button-primary"
+                type="submit"
+                disabled={!message.trim() || sendMessage.isPending}
+              >
+                <Send size={16} /> {sendMessage.isPending ? 'در حال ارسال...' : 'ارسال پیام'}
               </button>
             </form>
           </section>
@@ -202,11 +316,13 @@ export default function OrderDetail({ order, onRefresh }: { order: DemoOrder; on
             <div className="portal-card-heading">
               <div>
                 <h3>فایل‌های سفارش</h3>
-                <p>فقط مشخصات فایل در LocalStorage ثبت می‌شود؛ محتوای فایل آپلود یا ذخیره دائمی نمی‌شود.</p>
+                <p>فایل‌ها به‌صورت مستقیم روی فضای ذخیره‌سازی S3/MinIO آپلود و به سفارش پیوست می‌شوند.</p>
               </div>
-              <label className="button button-outline portal-upload-button">
-                <Upload size={15} /> افزودن فایل
-                <input type="file" onChange={uploadFile} />
+              <label
+                className={`button button-outline portal-upload-button ${uploadFile.isPending ? 'is-disabled' : ''}`}
+              >
+                <Upload size={15} /> {uploadFile.isPending ? 'در حال آپلود...' : 'افزودن فایل'}
+                <input type="file" onChange={upload} disabled={uploadFile.isPending} />
               </label>
             </div>
             {order.files.length ? (
@@ -222,7 +338,15 @@ export default function OrderDetail({ order, onRefresh }: { order: DemoOrder; on
                         {formatFileSize(file.size)} · {formatDate(file.createdAt)}
                       </small>
                     </div>
-                    <BadgeCheck size={17} />
+                    <button
+                      type="button"
+                      className="portal-file-action"
+                      onClick={() => void download(file.id)}
+                      disabled={downloadFile.isPending}
+                      aria-label={`دانلود ${file.name}`}
+                    >
+                      <Download size={16} /> دریافت
+                    </button>
                   </div>
                 ))}
               </div>
@@ -236,7 +360,7 @@ export default function OrderDetail({ order, onRefresh }: { order: DemoOrder; on
         </div>
         <aside className="portal-detail-aside">
           <section className="portal-card portal-finance-card">
-            <span className="portal-card-eyebrow">خلاصه مالی · نمایشی</span>
+            <span className="portal-card-eyebrow">خلاصه مالی</span>
             <h3>وضعیت پرداخت</h3>
             <div className="portal-finance-line">
               <span>مبلغ برآورد</span>
@@ -254,16 +378,41 @@ export default function OrderDetail({ order, onRefresh }: { order: DemoOrder; on
               <span style={{ width: `${order.total ? Math.min(100, (paid / order.total) * 100) : 0}%` }} />
             </div>
             {due > 0 ? (
-              <button className="button button-primary portal-pay-button" onClick={paymentDone}>
-                <CreditCard size={16} /> ثبت قسط آزمایشی {nextInstallment}
+              <button
+                className="button button-primary portal-pay-button"
+                onClick={() => void startPayment()}
+                disabled={createPayment.isPending || order.status === 'cancelled'}
+              >
+                <CreditCard size={16} />
+                {createPayment.isPending ? 'در حال ایجاد درخواست...' : `پرداخت قسط ${nextInstallment}`}
               </button>
             ) : (
               <div className="portal-paid-note">
-                <Check size={16} /> تمام مبلغ نمونه پرداخت شده است.
+                <Check size={16} /> این سفارش تسویه شده است.
+              </div>
+            )}
+            {order.status === 'cancelled' && (
+              <small className="portal-disclaimer">برای سفارش لغوشده امکان ثبت پرداخت وجود ندارد.</small>
+            )}
+            {order.payments.length > 0 && (
+              <div className="portal-payment-history">
+                <strong>تراکنش‌های سفارش</strong>
+                {order.payments.map((payment) => (
+                  <div className="portal-payment-row" key={payment.id}>
+                    <span>
+                      قسط {payment.installment.toLocaleString('fa-IR')} · {formatMoney(payment.amount)}
+                      <small>{payment.method}</small>
+                    </span>
+                    <span className={`portal-status ${paymentStatusClass(payment.status)}`}>
+                      {PAYMENT_STATUS_LABELS[payment.status]}
+                    </span>
+                  </div>
+                ))}
               </div>
             )}
             <small className="portal-disclaimer">
-              این عملیات به بانک یا درگاه پرداخت متصل نیست و صرفاً یک تراکنش نمایشی در مرورگر ایجاد می‌کند.
+              در صورت فعال‌بودن درگاه، به صفحه پرداخت منتقل می‌شوید. در غیر این صورت درخواست پرداخت دستی ثبت و پس از
+              تأیید کارشناس، فاکتور صادر می‌شود.
             </small>
           </section>
           <section className="portal-card">

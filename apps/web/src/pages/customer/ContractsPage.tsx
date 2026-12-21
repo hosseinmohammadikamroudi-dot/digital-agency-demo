@@ -1,8 +1,24 @@
 import { FileCheck2, ShieldCheck } from 'lucide-react'
-import { formatDate, type DemoOrder } from '../../data/demoStore'
+import { formatDate, getOrderStatusLabel, type PortalOrder } from '../../data/portalOrder'
 import { EmptyState } from './PortalUi'
 
-export default function ContractsPage({ orders }: { orders: DemoOrder[] }) {
+const CONTRACT_STATUS_LABELS: Record<string, string> = {
+  draft: 'پیش‌نویس',
+  sent: 'ارسال‌شده برای امضا',
+  signed: 'امضاشده',
+  cancelled: 'لغوشده',
+}
+
+type ContractRow = {
+  contract: PortalOrder['contracts'][number] | null
+  order: PortalOrder
+}
+
+export default function ContractsPage({ orders }: { orders: PortalOrder[] }) {
+  const rows: ContractRow[] = orders.flatMap((order): ContractRow[] =>
+    order.contracts.length ? order.contracts.map((contract) => ({ contract, order })) : [{ contract: null, order }],
+  )
+
   return (
     <>
       <div className="portal-page-heading">
@@ -12,40 +28,47 @@ export default function ContractsPage({ orders }: { orders: DemoOrder[] }) {
             اسناد همکاری
           </span>
           <h2>قراردادها</h2>
-          <p>وضعیت اسناد مرتبط با سفارش‌ها را مشاهده کنید.</p>
+          <p>وضعیت اسناد و قراردادهای مرتبط با سفارش‌ها را مشاهده کنید.</p>
         </div>
       </div>
       <section className="portal-card">
-        {orders.length ? (
+        {rows.length ? (
           <div className="portal-order-list">
-            {orders.map((order) => (
-              <div className="portal-order-row" key={order.id}>
+            {rows.map(({ contract, order }) => (
+              <div className="portal-order-row" key={contract ? contract.id : order.id}>
                 <span className="portal-order-icon">
                   <FileCheck2 size={19} />
                 </span>
                 <span className="portal-order-main">
-                  <strong>پیش‌نویس توافق همکاری · {order.title}</strong>
+                  <strong>{contract ? contract.title : `قرارداد همکاری · ${order.title}`}</strong>
                   <small>
-                    {order.id} · ایجادشده {formatDate(order.createdAt)}
+                    {order.code} · ایجاد سفارش {formatDate(order.createdAt)}
+                    {contract?.signedAt ? ` · امضا ${formatDate(contract.signedAt)}` : ''}
                   </small>
                 </span>
-                <span className="portal-status status-review">پیش‌نویس نمایشی</span>
-                <span className="portal-document-note">فاقد اعتبار حقوقی</span>
+                <span
+                  className={`portal-status ${contract?.status === 'signed' ? 'status-completed' : 'status-reviewing'}`}
+                >
+                  {contract
+                    ? (CONTRACT_STATUS_LABELS[contract.status] ?? contract.status)
+                    : `در انتظار تنظیم قرارداد · ${getOrderStatusLabel(order.status)}`}
+                </span>
+                <span className="portal-document-note">{contract ? 'نسخه الکترونیکی' : 'بدون سند رسمی'}</span>
               </div>
             ))}
           </div>
         ) : (
           <EmptyState
             title="سندی برای نمایش وجود ندارد"
-            description="پس از ثبت سفارش، یک ردیف پیش‌نویس نمایشی در این بخش ایجاد می‌شود."
+            description="پس از ثبت سفارش و تنظیم قرارداد توسط استودیو، اسناد در این بخش نمایش داده می‌شوند."
           />
         )}
       </section>
       <div className="portal-warning-note">
         <ShieldCheck size={18} />
         <p>
-          این نسخه قرارداد رسمی تولید یا امضا نمی‌کند. متن حقوقی، امضای طرفین و تأیید نهایی در سامانه واقعی باید جداگانه
-          پیاده‌سازی شود.
+          امضای الکترونیکی و تولید نسخه حقوقی رسمی قرارداد در فاز بعدی پیاده‌سازی می‌شود؛ اسناد فعلی صرفاً وضعیت همکاری
+          را نشان می‌دهند.
         </p>
       </div>
     </>

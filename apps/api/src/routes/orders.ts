@@ -1,5 +1,6 @@
 import {
   errorResponseSchema,
+  fileDownloadResponseSchema,
   messageSchema,
   orderCreateSchema,
   orderFileCreateSchema,
@@ -9,6 +10,7 @@ import {
   orderResponseSchema,
   orderStatusUpdateSchema,
   ordersResponseSchema,
+  paymentConfirmResponseSchema,
   paymentCreateResponseSchema,
   paymentCreateSchema,
 } from '@agency/shared'
@@ -21,12 +23,15 @@ import {
   addOrderMessage,
   createOrderDirect,
   getOrder,
+  getOrderFileDownloadUrl,
   listOrders,
   updateOrderStatus,
 } from '../services/orders.service'
-import { createOrderPayment } from '../services/payments.service'
+import { confirmManualPayment, createOrderPayment } from '../services/payments.service'
 
 const idParamsSchema = z.object({ id: z.string().uuid() })
+const fileParamsSchema = idParamsSchema.extend({ fileId: z.string().uuid() })
+const paymentParamsSchema = idParamsSchema.extend({ paymentId: z.string().uuid() })
 const messageResponseSchema = z.object({ message: messageSchema })
 const fileResponseSchema = z.object({ file: orderFileSchema })
 
@@ -191,5 +196,49 @@ export function registerOrderRoutes(app: FastifyInstance): void {
       const result = await createOrderPayment(app.deps, requireAuth(request), request.params.id, request.body)
       return reply.code(201).send(result)
     },
+  )
+
+  server.post(
+    '/:id/payments/:paymentId/confirm',
+    {
+      preHandler: app.requirePermission('orders'),
+      schema: {
+        tags: ['Payments'],
+        summary: 'تأیید پرداخت دستی توسط کارشناس (فقط پرداخت‌های manual)',
+        security: [{ bearerAuth: [] }],
+        params: paymentParamsSchema,
+        response: {
+          200: paymentConfirmResponseSchema,
+          400: errorResponseSchema,
+          401: errorResponseSchema,
+          403: errorResponseSchema,
+          404: errorResponseSchema,
+          409: errorResponseSchema,
+        },
+      },
+    },
+    async (request) => ({
+      order: await confirmManualPayment(app.deps, requireAuth(request), request.params.id, request.params.paymentId),
+    }),
+  )
+
+  server.get(
+    '/:id/files/:fileId/download',
+    {
+      preHandler: app.authenticate,
+      schema: {
+        tags: ['Orders'],
+        summary: 'دریافت لینک موقت دانلود فایل سفارش',
+        security: [{ bearerAuth: [] }],
+        params: fileParamsSchema,
+        response: {
+          200: fileDownloadResponseSchema,
+          401: errorResponseSchema,
+          404: errorResponseSchema,
+        },
+      },
+    },
+    async (request) =>
+      getOrderFileDownloadUrl(app.deps, requireAuth(request), request.params.id, request.params.fileId),
   )
 }

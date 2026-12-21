@@ -159,6 +159,8 @@ describe('orders', () => {
     const order = await createDirectOrder(app, customer.token, { title: 'سفارش مستقیم' })
     expect(order.title).toBe('سفارش مستقیم')
     expect(order.status).toBe('submitted')
+    expect(order.customer).toMatchObject({ id: customer.user.id, phone: '09121110004' })
+    expect(order).toMatchObject({ paidTotal: 0, dueTotal: order.total })
 
     const ownList = await app.inject({
       method: 'GET',
@@ -168,6 +170,23 @@ describe('orders', () => {
     expect(ownList.statusCode).toBe(200)
     expect(ownList.json()).toMatchObject({ total: 1, page: 1, pageSize: 20 })
     expect(ownList.json().items).toHaveLength(1)
+    expect(ownList.json().items[0]).toMatchObject({
+      id: order.id,
+      customer: { id: customer.user.id, phone: '09121110004' },
+      paidTotal: 0,
+      dueTotal: order.total,
+    })
+    expect(ownList.json().items[0].lineItems).toBeUndefined()
+
+    const detailedList = await app.inject({
+      method: 'GET',
+      url: '/api/v1/orders?details=true',
+      headers: authHeader(customer.token),
+    })
+    expect(detailedList.statusCode).toBe(200)
+    expect(detailedList.json().items[0]).toMatchObject({ id: order.id, title: 'سفارش مستقیم' })
+    expect(Array.isArray(detailedList.json().items[0].lineItems)).toBe(true)
+    expect(Array.isArray(detailedList.json().items[0].milestones)).toBe(true)
 
     const otherList = await app.inject({
       method: 'GET',
@@ -316,6 +335,31 @@ describe('orders', () => {
       headers: authHeader(customer.token),
     })
     expect(detail.json().order.files).toHaveLength(1)
+    const fileId = detail.json().order.files[0].id as string
+
+    const download = await app.inject({
+      method: 'GET',
+      url: `/api/v1/orders/${order.id}/files/${fileId}/download`,
+      headers: authHeader(customer.token),
+    })
+    expect(download.statusCode).toBe(200)
+    expect(download.json()).toMatchObject({ expiresInSeconds: 600 })
+    expect(download.json().url).toContain('orders/test/brief.pdf')
+    expect(download.json().url).toContain('X-Amz-Signature=')
+
+    const foreignDownload = await app.inject({
+      method: 'GET',
+      url: `/api/v1/orders/${order.id}/files/${fileId}/download`,
+      headers: authHeader(other.token),
+    })
+    expect(foreignDownload.statusCode).toBe(404)
+
+    const missingFile = await app.inject({
+      method: 'GET',
+      url: `/api/v1/orders/${order.id}/files/00000000-0000-4000-8000-000000000000/download`,
+      headers: authHeader(customer.token),
+    })
+    expect(missingFile.statusCode).toBe(404)
 
     const presign = await app.inject({
       method: 'POST',
@@ -418,5 +462,85 @@ describe('orders', () => {
     })
     expect(cancelled.statusCode).toBe(409)
     expect(cancelled.json().error.code).toBe('order_cancelled')
+  })
+
+  it('confirms manual payments as admin, updates totals and issues an invoice', async () => {
+    const customer = await login(app, '09121110010')
+    const other = await login(app, '09121110011')
+    const admin = await login(app, TEST_ADMIN_PHONE)
+    const order = await createDirectOrder(app, customer.token)
+
+    const manual = await app.inject({
+      method: 'POST',
+      url: `/api/v1/orders/${order.id}/payments`,
+      headers: authHeader(customer.token),
+      payload: { provider: 'manual' },
+    })
+    expect(manual.statusCode).toBe(201)
+    const paymentId = manual.json().payment.id as string
+
+    const forbiddenConfirm = await app.inject({
+      method: 'POST',
+      url: `/api/v1/orders/${order.id}/payments/${paymentId}/confirm`,
+      headers: authHeader(customer.token),
+    })
+    expect(forbiddenConfirm.statusCode).toBe(403)
+
+    const foreignConfirm = await app.inject({
+      method: 'POST',
+      url: `/api/v1/orders/${order.id}/payments/${paymentId}/confirm`,
+      headers: authHeader(other.token),
+    })
+    expect(foreignConfirm.statusCode).toBe(403)
+
+    const confirmed = await app.inject({
+      method: 'POST',
+      url: `/api/v1/orders/${order.id}/payments/${paymentId}/confirm`,
+      headers: authHeader(admin.token),
+    })
+    expect(confirmed.statusCode).toBe(200)
+    const confirmedOrder = confirmed.json().order
+    expect(confirmedOrder.payments[0]).toMatchObject({
+      id: paymentId,
+      status: 'paid',
+      receipt: `MANUAL-${paymentId.slice(0, 8).toUpperCase()}`,
+    })
+    expect(confirmedOrder.paidTotal).toBe(order.total)
+    expect(confirmedOrder.dueTotal).toBe(0)
+    expect(confirmedOrder.invoices).toHaveLength(1)
+    expect(confirmedOrder.invoices[0]).toMatchObject({ status: 'paid', amount: order.total })
+    expect(confirmedOrder.messages.at(-1).body).toContain('پرداخت به مبلغ')
+
+    const repeatedConfirm = await app.inject({
+      method: 'POST',
+      url: `/api/v1/orders/${order.id}/payments/${paymentId}/confirm`,
+      headers: authHeader(admin.token),
+    })
+    expect(repeatedConfirm.statusCode).toBe(200)
+    expect(repeatedConfirm.json().order.invoices).toHaveLength(1)
+
+    const paidList = await app.inject({
+      method: 'GET',
+      url: '/api/v1/orders',
+      headers: authHeader(customer.token),
+    })
+    expect(paidList.json().items[0]).toMatchObject({ paidTotal: order.total, dueTotal: 0 })
+
+    const detailedList = await app.inject({
+      method: 'GET',
+      url: '/api/v1/orders?details=true',
+      headers: authHeader(admin.token),
+    })
+    expect(detailedList.json().items[0].customer).toMatchObject({ phone: '09121110010' })
+    expect(detailedList.json().items[0].paidTotal).toBe(order.total)
+
+    const alreadyPaid = await app.inject({
+      method: 'POST',
+      url: `/api/v1/orders/${order.id}/payments`,
+      headers: authHeader(customer.token),
+      payload: { provider: 'manual' },
+    })
+    expect(alreadyPaid.statusCode).toBe(409)
+    expect(alreadyPaid.json().error.code).toBe('order_already_paid')
   })
 })

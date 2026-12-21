@@ -1,5 +1,5 @@
-import { Check, ClipboardCheck, FileText, Printer, RotateCcw } from 'lucide-react'
-import { formatMoney } from '../../data/demoStore'
+import { AlertCircle, Check, ClipboardCheck, FileText, Printer, RotateCcw } from 'lucide-react'
+import { formatMoney } from '../../data/portalOrder'
 import { EXTRAS, type Quote } from '../../data/pricing'
 import type { Business } from './types'
 
@@ -9,6 +9,10 @@ type ProposalStepProps = {
   budget: string
   urgency: string
   saved: boolean
+  savedCode: string | null
+  isAuthenticated: boolean
+  pendingAction: 'save' | 'order' | null
+  error: string | null
   onOrder: () => void
   onSave: () => void
   onReset: () => void
@@ -34,6 +38,10 @@ export default function ProposalStep({
   budget,
   urgency,
   saved,
+  savedCode,
+  isAuthenticated,
+  pendingAction,
+  error,
   onOrder,
   onSave,
   onReset,
@@ -41,6 +49,7 @@ export default function ProposalStep({
   const manualExtras = EXTRAS.filter((extra) => extra.manualQuote && quote.selectedExtras.includes(extra.id))
   const adjustmentPercent = Math.round(Math.abs(quote.planMultiplier - 1) * 100).toLocaleString('fa-IR')
   const adjustmentSign = quote.planAdjustment >= 0 ? '+' : '−'
+  const busy = pendingAction !== null
   return (
     <div className="wizard-panel wizard-proposal">
       <span className="wizard-kicker">مرحله ۵ از ۵</span>
@@ -96,7 +105,7 @@ export default function ProposalStep({
         </div>
         {quote.discount > 0 && (
           <div className="proposal-table-row discount">
-            <span>تخفیف بسته چندخدمتی نمایشی</span>
+            <span>تخفیف بسته چندخدمتی</span>
             <strong>− {formatMoney(quote.discount)}</strong>
           </div>
         )}
@@ -133,26 +142,41 @@ export default function ProposalStep({
         </div>
       </div>
       <div className="proposal-disclaimer">
-        تعرفه‌ها و اعداد این نسخه صرفاً داده نمایشی‌اند و قیمت واقعی بازار یا پیشنهاد قطعی این مجموعه محسوب نمی‌شوند.
+        تعرفه‌ها و اعداد ویزارد مبنای برآورد اولیه‌اند و قیمت واقعی بازار یا پیشنهاد قطعی این مجموعه محسوب نمی‌شوند.
         مبلغ نهایی پس از بررسی نیازمندی‌ها و توافق مکتوب تعیین می‌شود.
       </div>
+      {!isAuthenticated && (
+        <div className="wizard-note">
+          <AlertCircle size={18} />
+          <p>
+            برای ذخیره برآورد یا ثبت سفارش باید با شماره موبایل وارد شوید. اطلاعات این صفحه ذخیره می‌شود و پس از ورود
+            به‌صورت خودکار بازیابی خواهد شد.
+          </p>
+        </div>
+      )}
+      {error && (
+        <p className="wizard-action-error" role="alert">
+          <AlertCircle size={16} /> {error}
+        </p>
+      )}
       <div className="proposal-actions">
-        <button className="button button-primary" onClick={onOrder}>
-          <ClipboardCheck size={16} /> ثبت سفارش نمایشی
+        <button className="button button-primary" onClick={onOrder} disabled={busy}>
+          <ClipboardCheck size={16} /> {pendingAction === 'order' ? 'در حال ثبت سفارش...' : 'ثبت سفارش'}
         </button>
-        <button className="button button-outline" onClick={onSave}>
-          <FileText size={16} /> ذخیره برآورد
+        <button className="button button-outline" onClick={onSave} disabled={busy}>
+          <FileText size={16} /> {pendingAction === 'save' ? 'در حال ذخیره...' : 'ذخیره برآورد'}
         </button>
         <button className="button button-outline" onClick={() => window.print()}>
           <Printer size={16} /> چاپ / ذخیره PDF
         </button>
-        <button className="button button-ghost" onClick={onReset}>
+        <button className="button button-ghost" onClick={onReset} disabled={busy}>
           <RotateCcw size={15} /> ویرایش برآورد
         </button>
       </div>
       {saved && (
         <p className="wizard-saved">
-          <Check size={16} /> برآورد در همین مرورگر ذخیره شد؛ برای ایجاد سفارش، «ثبت سفارش نمایشی» را انتخاب کنید.
+          <Check size={16} /> برآورد{savedCode ? ` با کد ${savedCode}` : ''} در حساب شما ذخیره شد؛ از بخش «برآوردهای من»
+          می‌توانید آن را به سفارش تبدیل کنید یا همین‌جا سفارش را ثبت کنید.
         </p>
       )}
     </div>

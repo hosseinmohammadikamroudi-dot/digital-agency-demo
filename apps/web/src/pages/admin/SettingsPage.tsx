@@ -10,7 +10,7 @@ export default function SettingsPage() {
   const clearDemo = () => {
     if (
       !window.confirm(
-        'تمام داده‌های نمایشی سفارش‌ها، برآوردها، تعرفه‌ها، پرسش‌ها، محتوا، نقش‌ها و پروفایل از این مرورگر پاک شوند؟ (تنظیم تم حفظ می‌شود)',
+        'داده‌های نمایشی پرسش‌ها، تعرفه‌ها، محتوا، نقش‌ها، اعلان‌های خوانده‌شده و کلیدهای قدیمی مرورگر پاک شوند؟ سفارش‌ها و برآوردهای واقعی روی سرور باقی می‌مانند و تنظیم تم حفظ می‌شود.',
       )
     )
       return
@@ -23,12 +23,12 @@ export default function SettingsPage() {
       <PageHeading
         eyebrow="WORKSPACE SETTINGS"
         title="تنظیمات سامانه"
-        description="مدیریت وضعیت محیط نمایشی و اطلاعات ذخیره‌شده در این مرورگر."
+        description="وضعیت اتصال سرویس‌ها و مدیریت داده‌های نمایشی ذخیره‌شده در این مرورگر."
       />
       {cleared && (
         <div className="admin-note">
           <Check size={18} />
-          <span>داده‌های نمایشی این مرورگر پاک شدند و تنظیمات به مقادیر پیش‌فرض بازگشت. تنظیم تم حفظ شد.</span>
+          <span>داده‌های نمایشی این مرورگر پاک شدند و تنظیمات نمایشی به مقادیر پیش‌فرض بازگشت. تنظیم تم حفظ شد.</span>
           <button aria-label="بستن پیام پاک‌سازی" onClick={() => setCleared(false)}>
             <X size={15} />
           </button>
@@ -37,7 +37,11 @@ export default function SettingsPage() {
       {showNotice && (
         <div className="admin-note">
           <ShieldCheck size={18} />
-          <span>محیط فعلی یک نمونه تعاملی فرانت‌اند است؛ به سرور، دیتابیس، درگاه پرداخت یا احراز هویت متصل نیست.</span>
+          <span>
+            سفارش‌ها، برآوردها، مشتریان، پیام‌ها، فایل‌ها و پرداخت‌ها به API متصل هستند. صفحات خدمات، تعرفه، فرم‌ساز،
+            محتوا و نقش‌ها در این نسخه همچنان داده نمایشی مرورگر را نمایش می‌دهند و مدیریت آن‌ها در فاز بعدی به API متصل
+            می‌شود.
+          </span>
           <button aria-label="بستن پیام" onClick={() => setShowNotice(false)}>
             <X size={15} />
           </button>
@@ -53,24 +57,24 @@ export default function SettingsPage() {
         </div>
         <div className="admin-settings-list">
           <div>
-            <span>نوع ذخیره‌سازی</span>
-            <strong>LocalStorage مرورگر</strong>
+            <span>داده‌های سفارش و حساب</span>
+            <strong>PostgreSQL / Redis روی API</strong>
           </div>
           <div>
             <span>وضعیت بک‌اند</span>
-            <strong className="admin-warning">متصل نیست</strong>
+            <strong>متصل</strong>
           </div>
           <div>
             <span>احراز هویت</span>
-            <strong className="admin-warning">غیرفعال</strong>
+            <strong>فعال (کد یک‌بارمصرف پیامکی)</strong>
           </div>
           <div>
             <span>پرداخت بانکی</span>
-            <strong className="admin-warning">شبیه‌سازی‌شده</strong>
+            <strong className="admin-warning">نیازمند پیکربندی درگاه؛ پرداخت دستی فعال</strong>
           </div>
           <div>
-            <span>داده‌های مدیریتی</span>
-            <strong>قابل پاک‌سازی</strong>
+            <span>داده‌های نمایشی مدیریتی</span>
+            <strong>خدمات، تعرفه، فرم‌ساز، محتوا و نقش‌ها در مرورگر</strong>
           </div>
         </div>
       </section>
@@ -78,8 +82,8 @@ export default function SettingsPage() {
         <div>
           <h3>پاک‌سازی داده‌های دمو</h3>
           <p>
-            تمام سفارش‌ها، برآوردها، تنظیمات تعرفه و پرسش‌ها، محتوای مدیریتی، نقش‌ها، اعلان‌های خوانده‌شده و پروفایل
-            مشتری ذخیره‌شده در این مرورگر حذف می‌شوند. تنظیم تم حفظ می‌شود. این کار قابل بازگشت نیست.
+            داده‌های نمایشی خدمات، پرسش‌ها، محتوا، نقش‌ها، اعلان‌های خوانده‌شده و کلیدهای قدیمی مرورگر حذف می‌شوند.
+            سفارش‌ها، برآوردها و حساب‌های واقعی روی سرور باقی می‌مانند. تنظیم تم حفظ می‌شود و این کار قابل بازگشت نیست.
           </p>
         </div>
         <button className="button admin-danger-button" onClick={clearDemo}>

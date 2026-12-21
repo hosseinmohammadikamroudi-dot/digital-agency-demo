@@ -1,9 +1,9 @@
 import { BriefcaseBusiness } from 'lucide-react'
-import type { DemoOrder } from '../../data/demoStore'
+import type { PortalOrder } from '../../data/portalOrder'
 import { EmptyState } from './PortalUi'
 import { statusClass, statusText } from './portalUiHelpers'
 
-export default function ProjectsPage({ orders }: { orders: DemoOrder[] }) {
+export default function ProjectsPage({ orders }: { orders: PortalOrder[] }) {
   return (
     <>
       <div className="portal-page-heading">
@@ -27,7 +27,7 @@ export default function ProjectsPage({ orders }: { orders: DemoOrder[] }) {
                 <span className={`portal-status ${statusClass(order.status)}`}>{statusText(order.status)}</span>
               </div>
               <h3>{order.title}</h3>
-              <small>{order.id}</small>
+              <small>{order.code}</small>
               <div className="portal-progress-track">
                 <span style={{ width: `${order.progress}%` }} />
               </div>
@@ -42,7 +42,7 @@ export default function ProjectsPage({ orders }: { orders: DemoOrder[] }) {
         <div className="portal-card">
           <EmptyState
             title="هنوز پروژه‌ای ندارید"
-            description="با ثبت یک سفارش نمایشی، پروژه و مراحل آن در این بخش ظاهر می‌شود."
+            description="با ثبت اولین سفارش، پروژه و مراحل آن در این بخش ظاهر می‌شود."
           />
         </div>
       )}

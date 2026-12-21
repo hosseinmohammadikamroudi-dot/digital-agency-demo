@@ -28,7 +28,7 @@ export default function DetailsStep({ selected, answers, questions, services, on
       <span className="wizard-kicker">مرحله ۳ از ۵</span>
       <h3>جزئیات هر خدمت را مشخص کنید.</h3>
       <p className="wizard-help">
-        پرسش‌ها با توجه به خدمات انتخاب‌شده تغییر می‌کنند؛ برچسب‌ها و پرسش‌های سفارشی از فرم‌ساز مدیریت خوانده می‌شوند.
+        پرسش‌ها با توجه به خدمات انتخاب‌شده تغییر می‌کنند؛ برچسب‌ها و پرسش‌ها از کاتالوگ خدمات سرور خوانده می‌شوند.
       </p>
       {selected.map((serviceId) => {
         const service = services.find((item) => item.id === serviceId)

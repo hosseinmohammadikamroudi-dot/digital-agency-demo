@@ -9,11 +9,11 @@ import {
   ShieldCheck,
   Wallet,
 } from 'lucide-react'
-import { formatDate, formatMoney, getOrderStatusLabel, getPaidTotal, type DemoOrder } from '../../data/demoStore'
+import { formatDate, formatMoney, getOrderStatusLabel, getPaidTotal, type PortalOrder } from '../../data/portalOrder'
 import { EmptyPanel, PageHeading } from './AdminUi'
 import { statusClass, statusOptions } from './adminUiHelpers'
 
-export default function Dashboard({ orders, onSeed }: { orders: DemoOrder[]; onSeed: () => void }) {
+export default function Dashboard({ orders }: { orders: PortalOrder[] }) {
   const totalPaid = orders.reduce((sum, order) => sum + getPaidTotal(order), 0)
   const pipeline = orders.reduce((sum, order) => sum + order.total, 0)
   const active = orders.filter((order) => order.status === 'in_progress').length
@@ -22,7 +22,7 @@ export default function Dashboard({ orders, onSeed }: { orders: DemoOrder[]; onS
     {
       label: 'کل درخواست‌ها',
       value: orders.length.toLocaleString('fa-IR'),
-      note: 'سفارش‌های ثبت‌شده در این مرورگر',
+      note: 'سفارش‌های ثبت‌شده در سرور',
       icon: ClipboardList,
       tone: 'blue',
     },
@@ -58,11 +58,11 @@ export default function Dashboard({ orders, onSeed }: { orders: DemoOrder[]; onS
       <PageHeading
         eyebrow="OVERVIEW / CONTROL CENTER"
         title="داشبورد مدیریت"
-        description="نمای کلی از سفارش‌ها، پروژه‌ها و وضعیت مالی نسخه نمایشی."
+        description="نمای کلی از سفارش‌ها، پروژه‌ها و وضعیت مالی ثبت‌شده در سرور."
         action={
-          <button className="button button-primary" onClick={onSeed}>
-            <Plus size={16} /> ایجاد سفارش آزمایشی
-          </button>
+          <a className="button button-primary" href="/admin/orders">
+            <Plus size={16} /> مدیریت سفارش‌ها
+          </a>
         }
       />
       <div className="portal-stats-grid admin-metrics">
@@ -112,7 +112,7 @@ export default function Dashboard({ orders, onSeed }: { orders: DemoOrder[]; onS
           <div className="portal-card-heading">
             <div>
               <h3>خلاصه عملکرد</h3>
-              <p>اعداد از داده‌های ذخیره‌شده همین مرورگر محاسبه می‌شوند.</p>
+              <p>اعداد از سفارش‌ها و پرداخت‌های ثبت‌شده در سرور محاسبه می‌شوند.</p>
             </div>
             <Gauge size={19} />
           </div>
@@ -130,7 +130,10 @@ export default function Dashboard({ orders, onSeed }: { orders: DemoOrder[]; onS
           </div>
           <div className="admin-note">
             <ShieldCheck size={17} />
-            <span>این داشبورد فقط داده‌های نسخه نمایشی مرورگر را نشان می‌دهد و شاخص عملکرد کسب‌وکار واقعی نیست.</span>
+            <span>
+              این داشبورد بر اساس سفارش‌ها و پرداخت‌های واقعی حساب‌های متصل به API محاسبه می‌شود؛ سفارش‌های آزمایشی
+              می‌توانند روی اعداد اثر بگذارند.
+            </span>
           </div>
         </section>
       </div>
@@ -138,7 +141,7 @@ export default function Dashboard({ orders, onSeed }: { orders: DemoOrder[]; onS
         <div className="portal-card-heading">
           <div>
             <h3>آخرین سفارش‌ها</h3>
-            <p>آخرین درخواست‌های ثبت‌شده توسط ویزارد مشتری</p>
+            <p>آخرین درخواست‌های ثبت‌شده توسط مشتریان</p>
           </div>
           <a className="portal-inline-link" href="/admin/orders">
             همه سفارش‌ها <ArrowUpLeft size={14} />
@@ -149,7 +152,7 @@ export default function Dashboard({ orders, onSeed }: { orders: DemoOrder[]; onS
             <table className="admin-table">
               <thead>
                 <tr>
-                  <th>شناسه</th>
+                  <th>کد سفارش</th>
                   <th>پروژه / مشتری</th>
                   <th>تاریخ</th>
                   <th>مبلغ</th>
@@ -161,11 +164,14 @@ export default function Dashboard({ orders, onSeed }: { orders: DemoOrder[]; onS
                 {orders.slice(0, 5).map((order) => (
                   <tr key={order.id}>
                     <td>
-                      <code>{order.id}</code>
+                      <code>{order.code}</code>
                     </td>
                     <td>
                       <strong>{order.title}</strong>
-                      <small>{order.business.name || 'بدون نام'}</small>
+                      <small>
+                        {order.customer.fullName || order.business.name || 'مشتری بدون نام'}
+                        {order.customer.phone ? ` · ${order.customer.phone}` : ''}
+                      </small>
                     </td>
                     <td>{formatDate(order.createdAt)}</td>
                     <td>{formatMoney(order.total)}</td>
@@ -187,10 +193,10 @@ export default function Dashboard({ orders, onSeed }: { orders: DemoOrder[]; onS
         ) : (
           <EmptyPanel
             title="هنوز سفارشی ثبت نشده است"
-            description="از صفحه برآورد سایت یک درخواست ثبت کنید یا برای تست پنل، داده آزمایشی بسازید."
+            description="پس از ثبت سفارش توسط مشتری در ویزارد برآورد، سفارش‌ها در این بخش نمایش داده می‌شوند."
             action={
-              <a className="button button-outline" href="/estimate">
-                رفتن به ویزارد <ArrowUpLeft size={15} />
+              <a className="button button-outline" href="/admin/orders">
+                رفتن به مدیریت سفارش‌ها <ArrowUpLeft size={15} />
               </a>
             }
           />

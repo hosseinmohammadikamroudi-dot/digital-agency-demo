@@ -104,7 +104,7 @@ export default function SiteFooter() {
               <ArrowLeft size={13} />
             </a>
             <a href="/admin">
-              پنل مدیریت (دمو)
+              پنل مدیریت
               <ArrowLeft size={13} />
             </a>
           </div>

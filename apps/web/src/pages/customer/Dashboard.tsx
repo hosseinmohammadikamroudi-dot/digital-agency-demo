@@ -9,13 +9,13 @@ import {
   Receipt,
   Wallet,
 } from 'lucide-react'
-import { getPaidTotal, formatMoney, type DemoOrder } from '../../data/demoStore'
+import { getPaidTotal, formatMoney, type PortalOrder } from '../../data/portalOrder'
 import OrderRow, { EmptyState } from './PortalUi'
 
-export default function Dashboard({ orders }: { orders: DemoOrder[] }) {
+export default function Dashboard({ orders }: { orders: PortalOrder[] }) {
   const totalPaid = orders.reduce((sum, order) => sum + getPaidTotal(order), 0)
   const outstanding = orders.reduce((sum, order) => sum + Math.max(0, order.total - getPaidTotal(order)), 0)
-  const active = orders.filter((order) => order.status !== 'completed').length
+  const active = orders.filter((order) => order.status !== 'completed' && order.status !== 'cancelled').length
   return (
     <>
       <div className="portal-page-heading">
@@ -54,7 +54,7 @@ export default function Dashboard({ orders }: { orders: DemoOrder[] }) {
           </span>
           <small>پرداخت‌شده</small>
           <strong>{formatMoney(totalPaid)}</strong>
-          <span>ثبت‌شده در نسخه دمو</span>
+          <span>پرداخت‌های تأییدشده</span>
         </article>
         <article className="portal-stat">
           <span className="portal-stat-icon">
@@ -92,7 +92,7 @@ export default function Dashboard({ orders }: { orders: DemoOrder[] }) {
         <a href="/account/invoices">
           <Receipt size={19} />
           <strong>فاکتورها و پرداخت‌ها</strong>
-          <span>مشاهده مبالغ و رسیدهای آزمایشی</span>
+          <span>مشاهده فاکتورها و وضعیت مالی</span>
         </a>
         <a href="/account/messages">
           <MessageCircle size={19} />

@@ -2,8 +2,10 @@ import { useEffect, useState } from 'react'
 import SiteHeader from './components/SiteHeader'
 import SiteFooter from './components/SiteFooter'
 import { AssistantWidget } from './components/PhaseSixTools'
+import { RequireAdmin, RequireAuth } from './auth/guards'
 import HomePage from './pages/HomePage'
 import MarketingPages from './pages/MarketingPages'
+import LoginPage from './pages/LoginPage'
 import CustomerPortal from './pages/CustomerPortal'
 import AdminPortal from './pages/AdminPortal'
 
@@ -40,6 +42,7 @@ function App() {
       '/blog': 'وبلاگ و راهنما | استودیو دیجیتال',
       '/faq': 'پرسش‌های متداول | استودیو دیجیتال',
       '/contact': 'تماس با ما | استودیو دیجیتال',
+      '/login': 'ورود به حساب | استودیو دیجیتال',
       '/account': 'پنل مشتریان | استودیو دیجیتال',
       '/account/estimates': 'برآوردهای من | استودیو دیجیتال',
       '/account/orders': 'سفارش‌های من | استودیو دیجیتال',
@@ -97,15 +100,21 @@ function App() {
         رفتن به محتوای اصلی
       </a>
       {pathname.startsWith('/admin') ? (
-        <AdminPortal pathname={pathname} isDark={isDark} onToggleTheme={() => setIsDark((value) => !value)} />
+        <RequireAdmin>
+          <AdminPortal pathname={pathname} isDark={isDark} onToggleTheme={() => setIsDark((value) => !value)} />
+        </RequireAdmin>
       ) : (
         <>
           <SiteHeader isDark={isDark} onToggleTheme={() => setIsDark((value) => !value)} />
           <main id="main-content">
             {pathname === '/' ? (
               <HomePage />
+            ) : pathname === '/login' ? (
+              <LoginPage />
             ) : pathname.startsWith('/account') ? (
-              <CustomerPortal pathname={pathname} />
+              <RequireAuth>
+                <CustomerPortal pathname={pathname} />
+              </RequireAuth>
             ) : (
               <MarketingPages pathname={pathname} />
             )}

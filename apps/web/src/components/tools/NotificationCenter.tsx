@@ -1,28 +1,19 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Bell, Check, CheckCheck, MessageCircle, Sparkles } from 'lucide-react'
-import { formatDate, getDemoOrders, type DemoOrder } from '../../data/demoStore'
+import { useAuth } from '../../auth/useAuth'
+import { formatDate, toPortalOrder } from '../../data/portalOrder'
+import { useOrders } from '../../hooks/useOrders'
 import { getReadNotificationIds, makeNotifications, saveReadNotificationIds } from './notifications'
 
 export default function NotificationCenter() {
+  const { status } = useAuth()
+  const ordersQuery = useOrders({ enabled: status === 'authenticated' })
   const [open, setOpen] = useState(false)
-  const [orders, setOrders] = useState<DemoOrder[]>(() => getDemoOrders())
   const [readIds, setReadIds] = useState<string[]>(() => getReadNotificationIds())
   const rootRef = useRef<HTMLDivElement>(null)
+  const orders = useMemo(() => (ordersQuery.data ?? []).map((order) => toPortalOrder(order)), [ordersQuery.data])
   const notifications = useMemo(() => makeNotifications(orders), [orders])
   const unreadCount = notifications.filter((item) => !readIds.includes(item.id)).length
-
-  useEffect(() => {
-    const refresh = () => setOrders(getDemoOrders())
-    const onStorage = (event: StorageEvent) => {
-      if (!event.key || event.key === 'agency-demo-orders') refresh()
-    }
-    window.addEventListener('agency-demo-data-changed', refresh)
-    window.addEventListener('storage', onStorage)
-    return () => {
-      window.removeEventListener('agency-demo-data-changed', refresh)
-      window.removeEventListener('storage', onStorage)
-    }
-  }, [])
 
   useEffect(() => {
     if (!open) return
@@ -111,11 +102,15 @@ export default function NotificationCenter() {
               <div className="phase-tool-empty">
                 <Bell size={23} />
                 <strong>اعلان تازه‌ای وجود ندارد</strong>
-                <span>با ثبت سفارش یا به‌روزرسانی وضعیت، اعلان‌ها اینجا نمایش داده می‌شوند.</span>
+                <span>
+                  {status === 'authenticated'
+                    ? 'با ثبت سفارش یا تغییر وضعیت آن، اعلان‌ها اینجا نمایش داده می‌شوند.'
+                    : 'برای مشاهده اعلان‌های سفارش‌ها وارد حساب خود شوید.'}
+                </span>
               </div>
             )}
           </div>
-          <div className="phase-panel-foot">اعلان‌ها از داده‌های نمایشی همین مرورگر ساخته می‌شوند.</div>
+          <div className="phase-panel-foot">اعلان‌ها بر اساس سفارش‌های حساب شما ساخته می‌شوند.</div>
         </section>
       )}
     </div>

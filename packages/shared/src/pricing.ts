@@ -531,7 +531,7 @@ export type Quote = {
   selectedExtras: string[]
 }
 
-export type QuoteInput = {
+export type QuoteCalculationInput = {
   selected: readonly ServiceId[]
   answers: AnswerMap
   selectedExtras: readonly string[]
@@ -646,7 +646,7 @@ export function resolveAnswers(
   return resolved
 }
 
-export function calculateQuote(input: QuoteInput): Quote {
+export function calculateQuote(input: QuoteCalculationInput): Quote {
   const serviceMap = new Map<string, ServicePricing>()
   for (const service of DEFAULT_SERVICES) serviceMap.set(service.id, service)
   for (const service of input.services) serviceMap.set(service.id, service)

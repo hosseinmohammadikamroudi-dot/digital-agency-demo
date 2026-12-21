@@ -1,4 +1,4 @@
-import { getPaidTotal, type DemoOrder } from '../data/demoStore'
+import { getPaidTotal } from '../data/portalOrder'
 
 export type OrderPaymentFilter = 'all' | 'paid' | 'unpaid'
 export type OrderSort = 'newest' | 'oldest'
@@ -12,7 +12,24 @@ export type OrderFilterState = {
   sort: OrderSort
 }
 
-export function filterOrders(orders: readonly DemoOrder[], filters: OrderFilterState, nowMs: number): DemoOrder[] {
+type FilterableOrder = {
+  id: string
+  code?: string
+  title: string
+  business: { name: string; industry: string }
+  customer?: { fullName: string | null; phone: string }
+  status: string
+  total: number
+  createdAt: string
+  paidTotal?: number
+  payments?: readonly { amount: number; status?: string }[]
+}
+
+export function filterOrders<T extends FilterableOrder>(
+  orders: readonly T[],
+  filters: OrderFilterState,
+  nowMs: number,
+): T[] {
   const query = filters.query.trim().toLocaleLowerCase('fa-IR')
   const periodDays = Number(filters.period)
   const hasPeriod = filters.period !== 'all' && Number.isFinite(periodDays) && periodDays > 0
@@ -20,7 +37,9 @@ export function filterOrders(orders: readonly DemoOrder[], filters: OrderFilterS
     .filter(
       (order) =>
         !query ||
-        `${order.id} ${order.title} ${order.business.name} ${order.business.industry}`
+        `${order.id} ${order.code ?? ''} ${order.title} ${order.business.name} ${order.business.industry} ${
+          order.customer?.fullName ?? ''
+        } ${order.customer?.phone ?? ''}`
           .toLocaleLowerCase('fa-IR')
           .includes(query),
     )

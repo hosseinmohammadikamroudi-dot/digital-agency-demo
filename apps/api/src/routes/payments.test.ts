@@ -104,7 +104,7 @@ describe('Zarinpal payment flow', () => {
     expect(callback.statusCode).toBe(302)
     const redirect = new URL(callback.headers.location as string)
     expect(redirect.origin).toBe('http://localhost:5173')
-    expect(redirect.pathname).toBe('/customer')
+    expect(redirect.pathname).toBe(`/account/orders/${order.id}`)
     expect(redirect.searchParams.get('payment')).toBe('success')
     expect(redirect.searchParams.get('order')).toBe(order.code)
     expect(redirect.searchParams.get('ref')).toBe('REF-100')

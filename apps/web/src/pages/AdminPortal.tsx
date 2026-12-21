@@ -1,5 +1,6 @@
-import { useState } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
 import {
+  AlertCircle,
   ArrowLeft,
   ArrowUpLeft,
   BookOpen,
@@ -9,13 +10,17 @@ import {
   FolderOpen,
   LayoutDashboard,
   LockKeyhole,
+  LogOut,
   Moon,
+  RefreshCw,
   Settings,
   ShieldCheck,
   Sparkles,
   Sun,
   Users,
 } from 'lucide-react'
+import type { OrderStatus } from '@agency/shared'
+import { useAuth } from '../auth/useAuth'
 import { PhaseSixQuickTools } from '../components/PhaseSixTools'
 import {
   getAdminArticles,
@@ -27,14 +32,11 @@ import {
   type AdminRole,
   type AdminService,
 } from '../data/adminStore'
-import {
-  createDemoOrder,
-  getDemoOrders,
-  persistDemoOrder,
-  type DemoOrder,
-  type DemoOrderStatus,
-} from '../data/demoStore'
-import { buildProgressUpdate, buildStatusUpdate } from '../data/orderWorkflow'
+import { toPortalOrder } from '../data/portalOrder'
+import { statusForProgress } from '../data/orderWorkflow'
+import { useCatalog } from '../hooks/useCatalog'
+import { useConfirmPayment, useOrders, useUpdateOrderStatus } from '../hooks/useOrders'
+import { toApiError } from '../lib/api/client'
 import ContentPage from './admin/ContentPage'
 import CustomersPage from './admin/CustomersPage'
 import Dashboard from './admin/Dashboard'
@@ -68,74 +70,122 @@ export default function AdminPortal({
   isDark: boolean
   onToggleTheme: () => void
 }) {
-  const [orders, setOrders] = useState<DemoOrder[]>(() => getDemoOrders())
+  const { user, logout } = useAuth()
+  const ordersQuery = useOrders()
+  const catalogQuery = useCatalog()
+  const updateStatus = useUpdateOrderStatus()
+  const confirmPayment = useConfirmPayment()
+  const [actionError, setActionError] = useState<string | null>(null)
+  const [busyOrderId, setBusyOrderId] = useState<string | null>(null)
+  const [pendingPaymentId, setPendingPaymentId] = useState<string | null>(null)
+
   const [services, setServices] = useState<AdminService[]>(() => getAdminServices())
   const [questions, setQuestions] = useState<AdminQuestion[]>(() => getAdminQuestions())
   const [articles, setArticles] = useState<AdminArticle[]>(() => getAdminArticles())
   const [roles, setRoles] = useState<AdminRole[]>(() => getAdminRoles())
   const activeItem = navigation.find((item) => item.href === pathname) || navigation[0]
+  const displayName = user?.fullName?.trim() || 'مدیر سیستم'
 
-  const refreshOrders = () => setOrders(getDemoOrders())
-  const changeStatus = (id: string, status: DemoOrderStatus) => {
-    const order = orders.find((item) => item.id === id)
-    if (!order) return
-    persistDemoOrder(buildStatusUpdate(order, status, new Date().toISOString()))
-    refreshOrders()
+  const orders = useMemo(
+    () => (ordersQuery.data ?? []).map((order) => toPortalOrder(order, catalogQuery.data?.services ?? [])),
+    [ordersQuery.data, catalogQuery.data?.services],
+  )
+
+  const handleLogout = () => {
+    void logout().then(() => window.location.assign('/'))
   }
-  const changeProgress = (id: string, progress: number) => {
-    const order = orders.find((item) => item.id === id)
-    if (!order) return
-    persistDemoOrder(buildProgressUpdate(order, progress, new Date().toISOString()))
-    refreshOrders()
-  }
-  const createSampleOrder = () => {
-    createDemoOrder({
-      business: {
-        name: 'فروشگاه نمونه آبی',
-        industry: 'فروش آنلاین',
-        audience: 'مخاطبان عمومی',
-        goal: 'راه‌اندازی فروشگاه آزمایشی برای نمایش پنل',
-        currentSite: 'ندارد',
-        notes: 'این سفارش به‌صورت داده آزمایشی توسط مدیر ایجاد شده است.',
+
+  const changeStatus = (id: string, status: OrderStatus) => {
+    setActionError(null)
+    setBusyOrderId(id)
+    updateStatus.mutate(
+      { id, input: { status } },
+      {
+        onError: (error) => setActionError(toApiError(error).message),
+        onSettled: () => setBusyOrderId((current) => (current === id ? null : current)),
       },
-      services: ['طراحی و توسعه وب‌سایت', 'طراحی UI/UX', 'سئو'],
-      lineItems: [
-        { id: 'web-design', label: 'طراحی و توسعه وب‌سایت', amount: 18_000_000 },
-        { id: 'ui-ux', label: 'طراحی UI/UX', amount: 9_000_000 },
-        { id: 'seo', label: 'سئو', amount: 6_500_000 },
-        { id: 'package-discount', label: 'تخفیف بسته چندخدمتی نمایشی', amount: -2_345_000 },
-      ],
-      total: 31_155_000,
-      monthly: 6_500_000,
-      plan: 'حرفه‌ای',
-      budget: 'flexible',
-      urgency: 'normal',
-    })
-    refreshOrders()
+    )
   }
 
-  const page =
-    pathname === '/admin/customers' ? (
-      <CustomersPage orders={orders} />
-    ) : pathname === '/admin/orders' ? (
-      <OrdersPage orders={orders} questions={questions} onChange={changeStatus} />
-    ) : pathname === '/admin/projects' ? (
-      <ProjectsPage orders={orders} onProgress={changeProgress} />
-    ) : pathname === '/admin/services' ? (
-      <ServicesPage services={services} setServices={setServices} />
-    ) : pathname === '/admin/pricing' ? (
-      <PricingPage services={services} setServices={setServices} />
-    ) : pathname === '/admin/wizard' ? (
-      <WizardBuilderPage questions={questions} setQuestions={setQuestions} services={services} />
-    ) : pathname === '/admin/content' ? (
-      <ContentPage articles={articles} setArticles={setArticles} />
-    ) : pathname === '/admin/roles' ? (
-      <RolesPage roles={roles} setRoles={setRoles} />
-    ) : pathname === '/admin/settings' ? (
-      <SettingsPage />
-    ) : (
-      <Dashboard orders={orders} onSeed={createSampleOrder} />
+  const changeProgress = (id: string, progress: number) => {
+    setActionError(null)
+    setBusyOrderId(id)
+    updateStatus.mutate(
+      { id, input: { status: statusForProgress(progress), progress } },
+      {
+        onError: (error) => setActionError(toApiError(error).message),
+        onSettled: () => setBusyOrderId((current) => (current === id ? null : current)),
+      },
     )
+  }
+
+  const handleConfirmPayment = (orderId: string, paymentId: string) => {
+    setActionError(null)
+    setPendingPaymentId(paymentId)
+    confirmPayment.mutate(
+      { orderId, paymentId },
+      {
+        onError: (error) => setActionError(toApiError(error).message),
+        onSettled: () => setPendingPaymentId((current) => (current === paymentId ? null : current)),
+      },
+    )
+  }
+
+  let page: ReactNode
+  if (pathname === '/admin/services') {
+    page = <ServicesPage services={services} setServices={setServices} />
+  } else if (pathname === '/admin/pricing') {
+    page = <PricingPage services={services} setServices={setServices} />
+  } else if (pathname === '/admin/wizard') {
+    page = <WizardBuilderPage questions={questions} setQuestions={setQuestions} services={services} />
+  } else if (pathname === '/admin/content') {
+    page = <ContentPage articles={articles} setArticles={setArticles} />
+  } else if (pathname === '/admin/roles') {
+    page = <RolesPage roles={roles} setRoles={setRoles} />
+  } else if (pathname === '/admin/settings') {
+    page = <SettingsPage />
+  } else if (ordersQuery.isLoading) {
+    page = (
+      <section className="portal-card admin-card">
+        <div className="portal-loading-row">
+          <span className="auth-gate-spinner" aria-hidden="true" />
+          در حال دریافت سفارش‌ها از سرور...
+        </div>
+      </section>
+    )
+  } else if (ordersQuery.isError) {
+    page = (
+      <section className="portal-card admin-card">
+        <div className="admin-empty">
+          <span>
+            <RefreshCw size={23} />
+          </span>
+          <strong>دریافت سفارش‌ها ناموفق بود</strong>
+          <p>ارتباط با سرور برقرار نشد یا دسترسی مدیریت شما معتبر نیست. دوباره تلاش کنید.</p>
+          <button type="button" className="button button-primary" onClick={() => void ordersQuery.refetch()}>
+            تلاش دوباره <RefreshCw size={15} />
+          </button>
+        </div>
+      </section>
+    )
+  } else if (pathname === '/admin/customers') {
+    page = <CustomersPage orders={orders} />
+  } else if (pathname === '/admin/orders') {
+    page = (
+      <OrdersPage
+        orders={orders}
+        questions={catalogQuery.data?.questions ?? []}
+        onChange={changeStatus}
+        onConfirmPayment={handleConfirmPayment}
+        busyOrderId={busyOrderId}
+        pendingPaymentId={pendingPaymentId}
+      />
+    )
+  } else if (pathname === '/admin/projects') {
+    page = <ProjectsPage orders={orders} onProgress={changeProgress} busyOrderId={busyOrderId} />
+  } else {
+    page = <Dashboard orders={orders} />
+  }
 
   return (
     <section className="portal-section admin-section">
@@ -153,7 +203,7 @@ export default function AdminPortal({
           <div className="admin-top-actions">
             <PhaseSixQuickTools />
             <span className="admin-environment">
-              <i /> محیط نمایشی
+              <i /> محیط متصل
             </span>
             <button className="icon-button" onClick={onToggleTheme} aria-label="تغییر تم">
               {isDark ? <Sun size={18} /> : <Moon size={18} />}
@@ -161,6 +211,15 @@ export default function AdminPortal({
             <a className="admin-site-link" href="/">
               <ArrowLeft size={15} /> مشاهده وب‌سایت
             </a>
+            <button
+              type="button"
+              className="icon-button header-logout"
+              onClick={handleLogout}
+              aria-label="خروج از حساب"
+              title="خروج از حساب"
+            >
+              <LogOut size={17} />
+            </button>
           </div>
         </div>
         <div className="portal-topline admin-welcome">
@@ -177,8 +236,8 @@ export default function AdminPortal({
               <Users size={18} />
             </span>
             <div>
-              <strong>مدیر کل</strong>
-              <small>حساب نمایشی</small>
+              <strong>{displayName}</strong>
+              <small dir="ltr">{user?.phone}</small>
             </div>
           </div>
         </div>
@@ -189,8 +248,8 @@ export default function AdminPortal({
                 <ShieldCheck size={22} />
               </span>
               <div>
-                <strong>مدیر کل</strong>
-                <small>Administrator</small>
+                <strong>{displayName}</strong>
+                <small>{user?.roleId === 'super-admin' ? 'مدیر کل سیستم' : 'کاربر مدیریت'}</small>
               </div>
               <span className="admin-online-dot" />
             </div>
@@ -212,13 +271,22 @@ export default function AdminPortal({
             </a>
           </aside>
           <main id="main-content" className="portal-content admin-content" aria-label={activeItem.label}>
+            {actionError && (
+              <div className="portal-error-banner" role="alert">
+                <AlertCircle size={18} />
+                <div>
+                  <strong>عملیات انجام نشد</strong>
+                  <span>{actionError}</span>
+                </div>
+              </div>
+            )}
             {page}
           </main>
         </div>
         <footer className="admin-footer">
-          <span>© استودیو دیجیتال · نسخه نمایشی مدیریت</span>
+          <span>© استودیو دیجیتال · پنل مدیریت</span>
           <span>
-            <LockKeyhole size={13} /> بدون احراز هویت واقعی
+            <LockKeyhole size={13} /> ورود امن با کد یک‌بارمصرف
           </span>
         </footer>
       </div>

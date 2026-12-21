@@ -1,4 +1,9 @@
-import { getOrderStatusLabel, type DemoOrder } from '../../data/demoStore'
+import {
+  PAYMENT_STATUS_LABELS,
+  getOrderStatusLabel,
+  type PortalOrder,
+  type PortalPayment,
+} from '../../data/portalOrder'
 import { STORAGE_KEYS } from '../../data/storageKeys'
 
 export type DemoNotification = {
@@ -10,13 +15,25 @@ export type DemoNotification = {
   type: 'order' | 'status' | 'message' | 'payment'
 }
 
-export function makeNotifications(orders: DemoOrder[]): DemoNotification[] {
+function paymentNotificationTitle(payment: PortalPayment): string {
+  if (payment.status === 'paid') {
+    return payment.provider === 'manual' ? 'پرداخت دستی تأیید شد' : 'پرداخت با موفقیت انجام شد'
+  }
+  if (payment.status === 'pending') {
+    return payment.provider === 'manual' ? 'درخواست پرداخت دستی ثبت شد' : 'پرداخت در انتظار تکمیل است'
+  }
+  if (payment.status === 'failed') return 'پرداخت ناموفق بود'
+  if (payment.status === 'refunded') return 'پرداخت بازگشت داده شد'
+  return 'پرداخت لغو شد'
+}
+
+export function makeNotifications(orders: readonly PortalOrder[]): DemoNotification[] {
   const notifications: DemoNotification[] = []
   for (const order of orders) {
     notifications.push({
       id: `order:${order.id}`,
       title: 'درخواست جدید ثبت شد',
-      body: `${order.title} · شناسه ${order.id}`,
+      body: `${order.title} · کد ${order.code}`,
       createdAt: order.createdAt,
       href: `/account/orders/${order.id}`,
       type: 'order',
@@ -45,8 +62,10 @@ export function makeNotifications(orders: DemoOrder[]): DemoNotification[] {
     for (const payment of order.payments) {
       notifications.push({
         id: `payment:${payment.id}`,
-        title: 'پرداخت آزمایشی ثبت شد',
-        body: `${order.title} · ${payment.amount.toLocaleString('fa-IR')} تومان`,
+        title: paymentNotificationTitle(payment),
+        body: `${order.title} · ${payment.amount.toLocaleString('fa-IR')} تومان · ${
+          PAYMENT_STATUS_LABELS[payment.status]
+        }`,
         createdAt: payment.createdAt,
         href: '/account/payments',
         type: 'payment',

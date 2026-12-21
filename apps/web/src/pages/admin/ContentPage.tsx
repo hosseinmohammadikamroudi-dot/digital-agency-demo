@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { BookOpen, FileText, Plus } from 'lucide-react'
 import { saveAdminArticles, type AdminArticle } from '../../data/adminStore'
-import { formatDate } from '../../data/demoStore'
+import { formatDate } from '../../data/portalOrder'
 import { PageHeading } from './AdminUi'
 
 export default function ContentPage({

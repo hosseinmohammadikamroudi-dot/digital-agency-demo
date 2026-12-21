@@ -1,5 +1,5 @@
 import { Check, ShieldCheck } from 'lucide-react'
-import { formatMoney } from '../../data/demoStore'
+import { formatMoney } from '../../data/portalOrder'
 import { EXTRAS } from '../../data/pricing'
 
 type ExtrasStepProps = {

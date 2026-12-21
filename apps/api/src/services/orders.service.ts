@@ -5,8 +5,10 @@ import {
   type AnswerMap,
   type Budget,
   type BusinessInfo,
+  type FileDownloadResponse,
   type Order,
   type OrderCreateInput,
+  type OrderCustomer,
   type OrderFile,
   type OrderMessage,
   type OrderStatusUpdate,
@@ -18,7 +20,7 @@ import {
   type ServiceId,
   type Urgency,
 } from '@agency/shared'
-import { and, asc, count, desc, eq } from 'drizzle-orm'
+import { and, asc, count, desc, eq, inArray } from 'drizzle-orm'
 import type { Database } from '../db/client'
 import {
   contracts,
@@ -31,6 +33,7 @@ import {
   orderMilestones,
   orders,
   payments,
+  users,
   type OrderRow,
 } from '../db/schema'
 import { generatePublicCode, generateStorageKey } from '../lib/crypto'
@@ -89,7 +92,7 @@ function defaultMilestones(): {
   ]
 }
 
-function toSummary(row: OrderRow): OrderSummary {
+function toSummary(row: OrderRow, customer: OrderCustomer): OrderSummary {
   return {
     id: row.id,
     code: row.code,
@@ -101,8 +104,11 @@ function toSummary(row: OrderRow): OrderSummary {
     budget: row.budget as Budget,
     urgency: row.urgency,
     services: Array.isArray(row.services) ? row.services : [],
+    customer,
     total: Number(row.total),
     monthly: Number(row.monthly),
+    paidTotal: 0,
+    dueTotal: Number(row.total),
     nextAction: row.nextAction,
     createdAt: iso(row.createdAt),
     updatedAt: iso(row.updatedAt),
@@ -134,6 +140,7 @@ function toFile(row: typeof orderFiles.$inferSelect): OrderFile {
 
 function toOrderDto(
   row: OrderRow,
+  customer: OrderCustomer,
   details: {
     lineItems: (typeof orderLineItems.$inferSelect)[]
     answers: (typeof orderAnswers.$inferSelect)[]
@@ -154,8 +161,15 @@ function toOrderDto(
     currentSite: row.currentSite,
     notes: row.businessNotes,
   }
+  const total = Number(row.total)
+  const paidTotal = details.paymentRows
+    .filter((payment) => payment.status === 'paid')
+    .reduce((sum, payment) => sum + Number(payment.amount), 0)
   return {
-    ...toSummary(row),
+    ...toSummary(row, customer),
+    total,
+    paidTotal,
+    dueTotal: Math.max(0, total - paidTotal),
     business,
     lineItems: details.lineItems.map((line) => ({
       id: line.lineKey,
@@ -234,26 +248,40 @@ export async function findOrderForAuth(deps: AppDeps, auth: AuthContext, id: str
 }
 
 export async function loadOrderDto(deps: AppDeps, row: OrderRow): Promise<Order> {
-  const [lineItems, answers, milestones, messages, files, paymentRows, invoiceRows, contractRows] = await Promise.all([
-    deps.db
-      .select()
-      .from(orderLineItems)
-      .where(eq(orderLineItems.orderId, row.id))
-      .orderBy(asc(orderLineItems.sortOrder)),
-    deps.db.select().from(orderAnswers).where(eq(orderAnswers.orderId, row.id)).orderBy(asc(orderAnswers.sortOrder)),
-    deps.db
-      .select()
-      .from(orderMilestones)
-      .where(eq(orderMilestones.orderId, row.id))
-      .orderBy(asc(orderMilestones.sortOrder)),
-    deps.db.select().from(orderMessages).where(eq(orderMessages.orderId, row.id)).orderBy(asc(orderMessages.createdAt)),
-    deps.db.select().from(orderFiles).where(eq(orderFiles.orderId, row.id)).orderBy(asc(orderFiles.createdAt)),
-    deps.db.select().from(payments).where(eq(payments.orderId, row.id)).orderBy(asc(payments.createdAt)),
-    deps.db.select().from(invoices).where(eq(invoices.orderId, row.id)).orderBy(asc(invoices.createdAt)),
-    deps.db.select().from(contracts).where(eq(contracts.orderId, row.id)).orderBy(asc(contracts.createdAt)),
-  ])
+  const customerRowsPromise = row.userId
+    ? deps.db
+        .select({ id: users.id, phone: users.phone, fullName: users.fullName })
+        .from(users)
+        .where(eq(users.id, row.userId))
+        .limit(1)
+    : Promise.resolve([] as { id: string; phone: string; fullName: string | null }[])
+  const [customerRows, lineItems, answers, milestones, messages, files, paymentRows, invoiceRows, contractRows] =
+    await Promise.all([
+      customerRowsPromise,
+      deps.db
+        .select()
+        .from(orderLineItems)
+        .where(eq(orderLineItems.orderId, row.id))
+        .orderBy(asc(orderLineItems.sortOrder)),
+      deps.db.select().from(orderAnswers).where(eq(orderAnswers.orderId, row.id)).orderBy(asc(orderAnswers.sortOrder)),
+      deps.db
+        .select()
+        .from(orderMilestones)
+        .where(eq(orderMilestones.orderId, row.id))
+        .orderBy(asc(orderMilestones.sortOrder)),
+      deps.db
+        .select()
+        .from(orderMessages)
+        .where(eq(orderMessages.orderId, row.id))
+        .orderBy(asc(orderMessages.createdAt)),
+      deps.db.select().from(orderFiles).where(eq(orderFiles.orderId, row.id)).orderBy(asc(orderFiles.createdAt)),
+      deps.db.select().from(payments).where(eq(payments.orderId, row.id)).orderBy(asc(payments.createdAt)),
+      deps.db.select().from(invoices).where(eq(invoices.orderId, row.id)).orderBy(asc(invoices.createdAt)),
+      deps.db.select().from(contracts).where(eq(contracts.orderId, row.id)).orderBy(asc(contracts.createdAt)),
+    ])
 
-  return toOrderDto(row, {
+  const customer = customerRows[0] ?? { id: row.userId ?? '', phone: '', fullName: null }
+  return toOrderDto(row, customer, {
     lineItems,
     answers,
     milestones,
@@ -432,8 +460,8 @@ export async function createOrderDirect(deps: AppDeps, auth: AuthContext, input:
 export async function listOrders(
   deps: AppDeps,
   auth: AuthContext,
-  query: { status?: OrderRow['status']; page: number; pageSize: number },
-): Promise<{ items: OrderSummary[]; total: number; page: number; pageSize: number }> {
+  query: { status?: OrderRow['status']; details: boolean; page: number; pageSize: number },
+): Promise<{ items: Order[] | OrderSummary[]; total: number; page: number; pageSize: number }> {
   const canManage = hasPermission(auth, 'orders')
   const conditions = []
   if (!canManage) conditions.push(eq(orders.userId, auth.user.id))
@@ -442,15 +470,51 @@ export async function listOrders(
 
   const [countRow] = await deps.db.select({ value: count() }).from(orders).where(whereClause)
   const rows = await deps.db
-    .select()
+    .select({
+      order: orders,
+      userId: users.id,
+      phone: users.phone,
+      fullName: users.fullName,
+    })
     .from(orders)
+    .innerJoin(users, eq(orders.userId, users.id))
     .where(whereClause)
     .orderBy(desc(orders.createdAt))
     .limit(query.pageSize)
     .offset((query.page - 1) * query.pageSize)
 
+  let items: Order[] | OrderSummary[]
+  if (query.details) {
+    items = await Promise.all(rows.map((row) => loadOrderDto(deps, row.order)))
+  } else {
+    const orderIds = rows.map((row) => row.order.id)
+    const paidByOrder = new Map<string, number>()
+    if (orderIds.length > 0) {
+      const paidRows = await deps.db
+        .select({ orderId: payments.orderId, amount: payments.amount })
+        .from(payments)
+        .where(and(inArray(payments.orderId, orderIds), eq(payments.status, 'paid')))
+      for (const paid of paidRows) {
+        paidByOrder.set(paid.orderId, (paidByOrder.get(paid.orderId) ?? 0) + Number(paid.amount))
+      }
+    }
+    items = rows.map((row) => {
+      const summary = toSummary(row.order, {
+        id: row.userId,
+        phone: row.phone,
+        fullName: row.fullName,
+      })
+      const paidTotal = paidByOrder.get(row.order.id) ?? 0
+      return {
+        ...summary,
+        paidTotal,
+        dueTotal: Math.max(0, summary.total - paidTotal),
+      }
+    })
+  }
+
   return {
-    items: rows.map(toSummary),
+    items,
     total: Number(countRow?.value ?? 0),
     page: query.page,
     pageSize: query.pageSize,
@@ -566,5 +630,27 @@ export async function presignOrderUpload(
     key,
     expiresInSeconds: upload.expiresInSeconds,
     headers: upload.headers,
+  }
+}
+
+export async function getOrderFileDownloadUrl(
+  deps: AppDeps,
+  auth: AuthContext,
+  orderId: string,
+  fileId: string,
+): Promise<FileDownloadResponse> {
+  const order = await findOrderForAuth(deps, auth, orderId)
+  const [file] = await deps.db
+    .select()
+    .from(orderFiles)
+    .where(and(eq(orderFiles.id, fileId), eq(orderFiles.orderId, order.id)))
+    .limit(1)
+  if (!file || !file.storageKey) {
+    throw new NotFoundError('فایل موردنظر پیدا نشد.')
+  }
+  const expiresInSeconds = 600
+  return {
+    url: await deps.storage.createDownloadUrl(file.storageKey, expiresInSeconds),
+    expiresInSeconds,
   }
 }

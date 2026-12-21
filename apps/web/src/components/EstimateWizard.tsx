@@ -1,18 +1,17 @@
-import { useMemo, useState } from 'react'
-import { ArrowLeft, ArrowRight, ChevronLeft, Sparkles } from 'lucide-react'
-import { createDemoOrder } from '../data/demoStore'
-import { getAdminQuestions, getAdminServices } from '../data/adminStore'
-import { saveDemoEstimate } from '../data/estimates'
+import { useEffect, useMemo, useState } from 'react'
+import { ArrowLeft, ArrowRight, ChevronLeft, RefreshCw, Sparkles } from 'lucide-react'
+import { BUDGETS, URGENCIES, type AnswerMap, type AnswerValue, type Budget, type Urgency } from '@agency/shared'
+import { useAuth } from '../auth/useAuth'
+import { useCatalog } from '../hooks/useCatalog'
+import { useCreateEstimate } from '../hooks/useEstimates'
+import { useCreateOrder } from '../hooks/useOrders'
+import { toApiError } from '../lib/api/client'
 import {
-  DEFAULT_PLAN,
   PLAN_PRICING,
   calculateQuote,
   isPlanSlug,
   isServiceId,
-  quoteToLineItems,
   resolveAnswers,
-  type AnswerMap,
-  type AnswerValue,
   type PlanSlug,
   type ServiceId,
 } from '../data/pricing'
@@ -27,102 +26,299 @@ import WizardProgress from './wizard/WizardProgress'
 import { EMPTY_BUSINESS, type Business, type BusinessField } from './wizard/types'
 
 const steps = ['خدمات', 'کسب‌وکار', 'جزئیات', 'اولویت‌ها', 'پیشنهاد']
+const DRAFT_KEY = 'agency-estimate-draft'
+
+type WizardDraft = {
+  selected: ServiceId[]
+  answers: AnswerMap
+  business: Business
+  selectedExtras: string[]
+  budget: Budget
+  urgency: Urgency
+  plan: PlanSlug
+  step: number
+  saved: boolean
+  savedCode: string | null
+}
+
+function isBudget(value: unknown): value is Budget {
+  return typeof value === 'string' && (BUDGETS as readonly string[]).includes(value)
+}
+
+function isUrgency(value: unknown): value is Urgency {
+  return typeof value === 'string' && (URGENCIES as readonly string[]).includes(value)
+}
+
+function normalizeBusiness(value: unknown): Business {
+  const source = value && typeof value === 'object' ? (value as Partial<Record<BusinessField, unknown>>) : {}
+  const result: Business = { ...EMPTY_BUSINESS }
+  for (const key of Object.keys(EMPTY_BUSINESS) as BusinessField[]) {
+    if (typeof source[key] === 'string') result[key] = source[key]
+  }
+  return result
+}
+
+function readDraft(): WizardDraft | null {
+  try {
+    const raw = window.sessionStorage.getItem(DRAFT_KEY)
+    if (!raw) return null
+    const value = JSON.parse(raw) as Partial<WizardDraft> | null
+    if (!value || typeof value !== 'object') return null
+    const selected = Array.isArray(value.selected) ? value.selected.filter(isServiceId) : []
+    const selectedExtras = Array.isArray(value.selectedExtras)
+      ? value.selectedExtras.filter((item): item is string => typeof item === 'string')
+      : []
+    const answers = value.answers && typeof value.answers === 'object' ? (value.answers as AnswerMap) : {}
+    const step = typeof value.step === 'number' && value.step >= 0 && value.step <= 4 ? Math.floor(value.step) : 0
+    return {
+      selected,
+      answers,
+      business: normalizeBusiness(value.business),
+      selectedExtras,
+      budget: isBudget(value.budget) ? value.budget : 'flexible',
+      urgency: isUrgency(value.urgency) ? value.urgency : 'normal',
+      plan: isPlanSlug(value.plan) ? value.plan : ('professional' as PlanSlug),
+      step,
+      saved: value.saved === true,
+      savedCode: typeof value.savedCode === 'string' ? value.savedCode : null,
+    }
+  } catch {
+    return null
+  }
+}
+
+function writeDraft(draft: WizardDraft): void {
+  try {
+    window.sessionStorage.setItem(DRAFT_KEY, JSON.stringify(draft))
+  } catch {
+    /* session storage is optional */
+  }
+}
+
+function clearDraft(): void {
+  try {
+    window.sessionStorage.removeItem(DRAFT_KEY)
+  } catch {
+    /* session storage is optional */
+  }
+}
+
+function redirectToLogin(): void {
+  const returnTo = `/estimate${window.location.search}`
+  window.location.assign(`/login?redirect=${encodeURIComponent(returnTo)}`)
+}
 
 export default function EstimateWizard() {
   const [params] = useState(() => new URLSearchParams(window.location.search))
-  const [step, setStep] = useState(0)
-  const [adminServices] = useState(() => getAdminServices())
-  const [questions] = useState(() => getAdminQuestions())
-  const [selected, setSelected] = useState<ServiceId[]>(() => {
-    const fromQuery = params.get('service')
-    const activeServices = adminServices.filter((item) => item.active)
-    if (isServiceId(fromQuery) && activeServices.some((item) => item.id === fromQuery)) return [fromQuery]
-    const firstActive = activeServices[0]
-    return firstActive ? [firstActive.id] : []
-  })
-  const [answers, setAnswers] = useState<AnswerMap>({})
-  const [business, setBusiness] = useState<Business>({ ...EMPTY_BUSINESS })
-  const [selectedExtras, setSelectedExtras] = useState<string[]>([])
-  const [budget, setBudget] = useState('flexible')
-  const [urgency, setUrgency] = useState('normal')
+  const [draft] = useState<WizardDraft | null>(() => readDraft())
+  const { status } = useAuth()
+  const catalogQuery = useCatalog()
+  const createEstimate = useCreateEstimate()
+  const createOrder = useCreateOrder()
+
+  const [step, setStep] = useState(draft?.step ?? 0)
+  const [selected, setSelected] = useState<ServiceId[] | null>(() =>
+    draft && draft.selected.length > 0 ? draft.selected : null,
+  )
+  const [answers, setAnswers] = useState<AnswerMap>(draft?.answers ?? {})
+  const [business, setBusiness] = useState<Business>(draft?.business ?? { ...EMPTY_BUSINESS })
+  const [selectedExtras, setSelectedExtras] = useState<string[]>(draft?.selectedExtras ?? [])
+  const [budget, setBudget] = useState<Budget>(draft?.budget ?? 'flexible')
+  const [urgency, setUrgency] = useState<Urgency>(draft?.urgency ?? 'normal')
   const [plan, setPlan] = useState<PlanSlug>(() => {
     const fromQuery = params.get('plan')
-    return isPlanSlug(fromQuery) ? fromQuery : DEFAULT_PLAN
+    if (isPlanSlug(fromQuery)) return fromQuery
+    return draft?.plan ?? ('professional' as PlanSlug)
   })
-  const [saved, setSaved] = useState(false)
+  const [saved, setSaved] = useState(draft?.saved ?? false)
+  const [savedCode, setSavedCode] = useState<string | null>(draft?.savedCode ?? null)
+  const [pendingAction, setPendingAction] = useState<'save' | 'order' | null>(null)
+  const [actionError, setActionError] = useState<string | null>(null)
 
-  const resolvedAnswers = useMemo(() => resolveAnswers(selected, questions, answers), [selected, questions, answers])
+  const pricingServices = useMemo(() => catalogQuery.data?.pricingServices ?? [], [catalogQuery.data])
+  const questions = useMemo(() => catalogQuery.data?.questions ?? [], [catalogQuery.data])
+
+  const defaultSelected = useMemo<ServiceId[]>(() => {
+    if (selected !== null || !catalogQuery.data) return []
+    const fromQuery = params.get('service')
+    const activeIds = catalogQuery.data.pricingServices.filter((item) => item.active).map((item) => item.id)
+    if (isServiceId(fromQuery) && activeIds.includes(fromQuery)) return [fromQuery]
+    return activeIds[0] ? [activeIds[0]] : []
+  }, [catalogQuery.data, params, selected])
+  const effectiveSelected = useMemo(() => selected ?? defaultSelected, [selected, defaultSelected])
+
+  useEffect(() => {
+    writeDraft({
+      selected: effectiveSelected,
+      answers,
+      business,
+      selectedExtras,
+      budget,
+      urgency,
+      plan,
+      step,
+      saved,
+      savedCode,
+    })
+  }, [effectiveSelected, answers, business, selectedExtras, budget, urgency, plan, step, saved, savedCode])
+
+  const resolvedAnswers = useMemo(
+    () => resolveAnswers(effectiveSelected, questions, answers),
+    [effectiveSelected, questions, answers],
+  )
 
   const quote = useMemo(
     () =>
       calculateQuote({
-        selected,
+        selected: effectiveSelected,
         answers: resolvedAnswers,
         selectedExtras,
         plan,
-        services: adminServices,
+        services: pricingServices,
         questions,
       }),
-    [selected, resolvedAnswers, selectedExtras, plan, adminServices, questions],
+    [effectiveSelected, resolvedAnswers, selectedExtras, plan, pricingServices, questions],
   )
 
   const visibleServices = useMemo(
     () =>
       contentServices.flatMap((service) => {
-        const configured = adminServices.find((item) => item.id === service.slug && item.active)
+        const configured = pricingServices.find((item) => item.id === service.slug && item.active)
         if (!configured) return []
         return [{ id: configured.id, icon: service.icon, summary: service.summary, label: configured.label }]
       }),
-    [adminServices],
+    [pricingServices],
   )
 
-  const toggleService = (id: ServiceId) =>
-    setSelected((current) => (current.includes(id) ? current.filter((item) => item !== id) : [...current, id]))
+  const toggleService = (id: ServiceId) => {
+    setSaved(false)
+    setSelected((current) => {
+      const base = current ?? effectiveSelected
+      return base.includes(id) ? base.filter((item) => item !== id) : [...base, id]
+    })
+  }
 
-  const updateAnswer = (serviceId: ServiceId, questionId: string, value: AnswerValue) =>
+  const updateAnswer = (serviceId: ServiceId, questionId: string, value: AnswerValue) => {
+    setSaved(false)
     setAnswers((current) => ({
       ...current,
       [serviceId]: { ...current[serviceId], [questionId]: value },
     }))
+  }
 
-  const updateBusiness = (key: BusinessField, value: string) => setBusiness((current) => ({ ...current, [key]: value }))
+  const updateBusiness = (key: BusinessField, value: string) => {
+    setSaved(false)
+    setBusiness((current) => ({ ...current, [key]: value }))
+  }
 
-  const toggleExtra = (id: string) =>
+  const toggleExtra = (id: string) => {
+    setSaved(false)
     setSelectedExtras((current) => (current.includes(id) ? current.filter((value) => value !== id) : [...current, id]))
+  }
 
-  const canContinue = step !== 0 || selected.length > 0
+  const buildPayload = () => ({
+    selected: effectiveSelected,
+    answers: resolvedAnswers,
+    selectedExtras,
+    plan,
+    business,
+    budget,
+    urgency,
+  })
 
-  const saveEstimate = () => {
-    const ok = saveDemoEstimate({
-      id: `EST-${Date.now().toString().slice(-7)}`,
-      createdAt: new Date().toISOString(),
-      selected,
-      answers: resolvedAnswers,
+  const ensureAuthenticated = (): boolean => {
+    if (status === 'authenticated') return true
+    writeDraft({
+      selected: effectiveSelected,
+      answers,
       business,
       selectedExtras,
       budget,
       urgency,
-      plan: quote.planLabel,
-      planSlug: quote.plan,
-      quote,
-      status: 'پیش‌نویس نمایشی',
+      plan,
+      step,
+      saved,
+      savedCode,
     })
-    setSaved(ok)
+    redirectToLogin()
+    return false
   }
 
-  const submitDemoOrder = () => {
-    const order = createDemoOrder({
-      business,
-      services: quote.items.map((item) => item.label),
-      lineItems: quoteToLineItems(quote),
-      answers: resolvedAnswers,
-      total: quote.total,
-      monthly: quote.monthly,
-      plan: quote.planLabel,
-      budget,
-      urgency,
-    })
-    window.location.href = `/account/orders/${order.id}?created=1`
+  const saveEstimate = async () => {
+    if (!ensureAuthenticated() || effectiveSelected.length === 0) return
+    setPendingAction('save')
+    setActionError(null)
+    try {
+      const estimate = await createEstimate.mutateAsync(buildPayload())
+      setSaved(true)
+      setSavedCode(estimate.code)
+    } catch (error) {
+      const apiError = toApiError(error)
+      if (apiError.status === 401) {
+        redirectToLogin()
+        return
+      }
+      setActionError(apiError.message)
+    } finally {
+      setPendingAction(null)
+    }
+  }
+
+  const submitOrder = async () => {
+    if (!ensureAuthenticated() || effectiveSelected.length === 0) return
+    setPendingAction('order')
+    setActionError(null)
+    try {
+      const order = await createOrder.mutateAsync(buildPayload())
+      clearDraft()
+      window.location.assign(`/account/orders/${order.id}?created=1`)
+    } catch (error) {
+      const apiError = toApiError(error)
+      if (apiError.status === 401) {
+        redirectToLogin()
+        return
+      }
+      setActionError(apiError.message)
+      setPendingAction(null)
+    }
+  }
+
+  const canContinue = step !== 0 || effectiveSelected.length > 0
+
+  if (catalogQuery.isLoading) {
+    return (
+      <section className="marketing-section estimate-wizard-section">
+        <div className="container">
+          <div className="portal-card">
+            <div className="portal-loading-row">
+              <span className="auth-gate-spinner" aria-hidden="true" />
+              در حال دریافت خدمات و پرسش‌های ویزارد...
+            </div>
+          </div>
+        </div>
+      </section>
+    )
+  }
+
+  if (catalogQuery.isError || !catalogQuery.data) {
+    return (
+      <section className="marketing-section estimate-wizard-section">
+        <div className="container">
+          <div className="portal-card">
+            <div className="portal-empty">
+              <span>
+                <RefreshCw size={27} />
+              </span>
+              <h3>دریافت کاتالوگ خدمات ناموفق بود</h3>
+              <p>ارتباط با سرور برقرار نشد. لطفاً از اجرای API مطمئن شوید و دوباره تلاش کنید.</p>
+              <button type="button" className="button button-primary" onClick={() => void catalogQuery.refetch()}>
+                تلاش دوباره <RefreshCw size={15} />
+              </button>
+            </div>
+          </div>
+        </div>
+      </section>
+    )
   }
 
   return (
@@ -135,10 +331,12 @@ export default function EstimateWizard() {
               نیازسنجی تعاملی / PROJECT ESTIMATOR
             </span>
             <h2>پیشنهاد اولیه متناسب با پروژه شما</h2>
-            <p>چند انتخاب کوتاه انجام دهید؛ برآورد زیر بر اساس تعرفه‌های نمونه این نسخه و پلن انتخابی محاسبه می‌شود.</p>
+            <p>
+              چند انتخاب کوتاه انجام دهید؛ برآورد زیر بر اساس خدمات کاتالوگ و پلن انتخابی محاسبه و در سرور ثبت می‌شود.
+            </p>
           </div>
           <span className="wizard-demo-badge">
-            <Sparkles size={14} /> محاسبه نمایشی
+            <Sparkles size={14} /> محاسبه بر اساس کاتالوگ سرور
           </span>
         </div>
         <WizardProgress steps={steps} current={step} />
@@ -147,7 +345,7 @@ export default function EstimateWizard() {
             {step === 0 && (
               <ServiceStep
                 services={visibleServices}
-                selected={selected}
+                selected={effectiveSelected}
                 plan={plan}
                 onToggle={toggleService}
                 onPlanChange={setPlan}
@@ -156,10 +354,10 @@ export default function EstimateWizard() {
             {step === 1 && <BusinessStep business={business} onChange={updateBusiness} />}
             {step === 2 && (
               <DetailsStep
-                selected={selected}
+                selected={effectiveSelected}
                 answers={answers}
                 questions={questions}
-                services={adminServices}
+                services={pricingServices}
                 onAnswer={updateAnswer}
               />
             )}
@@ -169,8 +367,12 @@ export default function EstimateWizard() {
                 budget={budget}
                 urgency={urgency}
                 onToggleExtra={toggleExtra}
-                onBudgetChange={setBudget}
-                onUrgencyChange={setUrgency}
+                onBudgetChange={(value) => {
+                  if (isBudget(value)) setBudget(value)
+                }}
+                onUrgencyChange={(value) => {
+                  if (isUrgency(value)) setUrgency(value)
+                }}
               />
             )}
             {step === 4 && (
@@ -180,11 +382,17 @@ export default function EstimateWizard() {
                 budget={budget}
                 urgency={urgency}
                 saved={saved}
-                onOrder={submitDemoOrder}
-                onSave={saveEstimate}
+                savedCode={savedCode}
+                isAuthenticated={status === 'authenticated'}
+                pendingAction={pendingAction}
+                error={actionError}
+                onOrder={() => void submitOrder()}
+                onSave={() => void saveEstimate()}
                 onReset={() => {
                   setStep(0)
                   setSaved(false)
+                  setSavedCode(null)
+                  setActionError(null)
                 }}
               />
             )}

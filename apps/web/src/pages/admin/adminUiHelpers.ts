@@ -1,12 +1,11 @@
-import type { DemoOrder, DemoOrderStatus } from '../../data/demoStore'
+import { ORDER_STATUSES, ORDER_STATUS_LABELS, type OrderStatus } from '@agency/shared'
+import type { PortalOrder } from '../../data/portalOrder'
 
-export const statusOptions: { value: DemoOrderStatus; label: string }[] = [
-  { value: 'submitted', label: 'ثبت‌شده' },
-  { value: 'reviewing', label: 'در حال بررسی' },
-  { value: 'in_progress', label: 'در حال اجرا' },
-  { value: 'completed', label: 'تحویل‌شده' },
-]
+export const statusOptions: { value: OrderStatus; label: string }[] = ORDER_STATUSES.map((value) => ({
+  value,
+  label: ORDER_STATUS_LABELS[value],
+}))
 
-export const statusClass = (status: DemoOrderStatus) => `status-${status}`
+export const statusClass = (status: OrderStatus) => `status-${status}`
 
-export const serviceLabel = (order: DemoOrder) => order.services.join('، ') || 'خدمت مشخص نشده'
+export const serviceLabel = (order: Pick<PortalOrder, 'services'>) => order.services.join('، ') || 'خدمت مشخص نشده'

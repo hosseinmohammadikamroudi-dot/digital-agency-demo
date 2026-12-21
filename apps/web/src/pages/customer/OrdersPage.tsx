@@ -1,16 +1,16 @@
 import { useMemo, useState } from 'react'
 import { Plus, Search } from 'lucide-react'
-import type { DemoOrder } from '../../data/demoStore'
+import type { PortalOrder } from '../../data/portalOrder'
 import OrderRow, { EmptyState } from './PortalUi'
 
-export default function OrdersPage({ orders }: { orders: DemoOrder[] }) {
+export default function OrdersPage({ orders }: { orders: PortalOrder[] }) {
   const [query, setQuery] = useState('')
   const [status, setStatus] = useState('all')
   const visibleOrders = useMemo(
     () =>
       orders
         .filter((order) =>
-          `${order.id} ${order.title} ${order.business.name} ${order.business.industry}`
+          `${order.code} ${order.title} ${order.business.name} ${order.business.industry}`
             .toLocaleLowerCase('fa-IR')
             .includes(query.trim().toLocaleLowerCase('fa-IR')),
         )
@@ -58,6 +58,7 @@ export default function OrdersPage({ orders }: { orders: DemoOrder[] }) {
                 <option value="reviewing">در حال بررسی</option>
                 <option value="in_progress">در حال اجرا</option>
                 <option value="completed">تحویل‌شده</option>
+                <option value="cancelled">لغوشده</option>
               </select>
             </div>
           )}

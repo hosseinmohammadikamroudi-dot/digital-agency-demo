@@ -1,8 +1,8 @@
 import { ArrowUpLeft, FileText } from 'lucide-react'
-import { formatDate, formatFileSize, type DemoOrder } from '../../data/demoStore'
+import { formatDate, formatFileSize, type PortalOrder } from '../../data/portalOrder'
 import { EmptyState } from './PortalUi'
 
-export default function FilesPage({ orders }: { orders: DemoOrder[] }) {
+export default function FilesPage({ orders }: { orders: PortalOrder[] }) {
   const files = orders.flatMap((order) =>
     order.files.map((file) => ({ ...file, orderTitle: order.title, orderId: order.id })),
   )
@@ -39,7 +39,7 @@ export default function FilesPage({ orders }: { orders: DemoOrder[] }) {
         ) : (
           <EmptyState
             title="فایلی ثبت نشده است"
-            description="به جزئیات یکی از سفارش‌ها بروید و مشخصات فایل موردنظر را اضافه کنید."
+            description="به جزئیات یکی از سفارش‌ها بروید و فایل موردنظر را بارگذاری کنید."
             actionHref="/account/orders"
             actionLabel="رفتن به سفارش‌ها"
           />

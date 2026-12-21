@@ -76,7 +76,7 @@ const searchEntries: SearchEntry[] = [
   },
   {
     title: 'پنل مدیریت',
-    description: 'داشبورد و مدیریت عملیات نمایشی',
+    description: 'داشبورد و مدیریت سفارش‌ها و مشتریان',
     href: '/admin',
     keywords: 'مدیریت ادمین مدیر dashboard',
   },

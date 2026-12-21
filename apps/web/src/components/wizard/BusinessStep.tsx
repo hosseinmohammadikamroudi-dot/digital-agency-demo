@@ -11,7 +11,7 @@ export default function BusinessStep({ business, onChange }: BusinessStepProps) 
       <span className="wizard-kicker">مرحله ۲ از ۵</span>
       <h3>کمی درباره کسب‌وکارتان بگویید.</h3>
       <p className="wizard-help">
-        این اطلاعات برای فهم زمینه پروژه و ثبت در سفارش نمایشی استفاده می‌شود و به‌تنهایی قیمت را تغییر نمی‌دهد.
+        این اطلاعات برای فهم زمینه پروژه و ثبت در برآورد و سفارش استفاده می‌شود و به‌تنهایی قیمت را تغییر نمی‌دهد.
       </p>
       <div className="wizard-form-grid">
         <label>

@@ -12,11 +12,11 @@ import {
   resolveAnswers,
   type AnswerMap,
   type PricingQuestion,
-  type QuoteInput,
+  type QuoteCalculationInput,
   type ServiceId,
 } from './pricing'
 
-function quote(input: Partial<QuoteInput>) {
+function quote(input: Partial<QuoteCalculationInput>) {
   return calculateQuote({
     selected: ['web-design'],
     answers: {},

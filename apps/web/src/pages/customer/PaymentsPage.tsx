@@ -1,7 +1,14 @@
-import { formatDate, formatMoney, type DemoOrder } from '../../data/demoStore'
+import {
+  PAYMENT_STATUS_LABELS,
+  formatDate,
+  formatDateTime,
+  formatMoney,
+  paymentStatusClass,
+  type PortalOrder,
+} from '../../data/portalOrder'
 import { EmptyState } from './PortalUi'
 
-export default function PaymentsPage({ orders }: { orders: DemoOrder[] }) {
+export default function PaymentsPage({ orders }: { orders: PortalOrder[] }) {
   const payments = orders
     .flatMap((order) => order.payments.map((payment) => ({ ...payment, orderTitle: order.title, orderId: order.id })))
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
@@ -14,7 +21,7 @@ export default function PaymentsPage({ orders }: { orders: DemoOrder[] }) {
             تراکنش‌ها
           </span>
           <h2>پرداخت‌ها</h2>
-          <p>رسیدهای ایجادشده در محیط نمایشی.</p>
+          <p>فهرست پرداخت‌های آنلاین و درخواست‌های پرداخت دستی ثبت‌شده برای سفارش‌های شما.</p>
         </div>
       </div>
       <section className="portal-card">
@@ -25,7 +32,7 @@ export default function PaymentsPage({ orders }: { orders: DemoOrder[] }) {
                 <tr>
                   <th>رسید</th>
                   <th>سفارش</th>
-                  <th>تاریخ</th>
+                  <th>تاریخ ثبت</th>
                   <th>روش</th>
                   <th>مبلغ</th>
                   <th>وضعیت</th>
@@ -38,11 +45,16 @@ export default function PaymentsPage({ orders }: { orders: DemoOrder[] }) {
                     <td>
                       <a href={`/account/orders/${payment.orderId}`}>{payment.orderTitle}</a>
                     </td>
-                    <td>{formatDate(payment.createdAt)}</td>
+                    <td>{formatDateTime(payment.createdAt)}</td>
                     <td>{payment.method}</td>
                     <td>{formatMoney(payment.amount)}</td>
                     <td>
-                      <span className="portal-status status-completed">موفق · دمو</span>
+                      <span className={`portal-status ${paymentStatusClass(payment.status)}`}>
+                        {PAYMENT_STATUS_LABELS[payment.status]}
+                      </span>
+                      {payment.paidAt && (
+                        <small className="portal-payment-date">تأیید: {formatDate(payment.paidAt)}</small>
+                      )}
                     </td>
                   </tr>
                 ))}
@@ -52,7 +64,7 @@ export default function PaymentsPage({ orders }: { orders: DemoOrder[] }) {
         ) : (
           <EmptyState
             title="تراکنشی وجود ندارد"
-            description="در جزئیات سفارش یا بخش فاکتورها می‌توانید پرداخت آزمایشی ثبت کنید."
+            description="برای ثبت پرداخت، وارد جزئیات سفارش شوید و از بخش وضعیت مالی اقدام کنید."
             actionHref="/account/orders"
             actionLabel="مشاهده سفارش‌ها"
           />

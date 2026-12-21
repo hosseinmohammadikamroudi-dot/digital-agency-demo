@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useMemo } from 'react'
 import {
   ArrowUpLeft,
   BadgeCheck,
@@ -11,11 +11,15 @@ import {
   LifeBuoy,
   MessageCircle,
   Receipt,
-  Sparkles,
+  RefreshCw,
+  ShieldCheck,
   UserRound,
   Wallet,
 } from 'lucide-react'
-import { getDemoOrders, type DemoOrder } from '../data/demoStore'
+import { toPortalOrder } from '../data/portalOrder'
+import { useAuth } from '../auth/useAuth'
+import { useCatalog } from '../hooks/useCatalog'
+import { useOrders } from '../hooks/useOrders'
 import ContractsPage from './customer/ContractsPage'
 import Dashboard from './customer/Dashboard'
 import EstimatesPage from './customer/EstimatesPage'
@@ -43,14 +47,23 @@ const navigation = [
 ]
 
 export default function CustomerPortal({ pathname }: { pathname: string }) {
-  const [orders, setOrders] = useState<DemoOrder[]>(() => getDemoOrders())
+  const { user } = useAuth()
+  const ordersQuery = useOrders()
+  const catalogQuery = useCatalog()
   const segments = pathname.split('/').filter(Boolean)
   const detailOrderId = segments[1] === 'orders' && segments[2] ? segments[2] : null
-  const detailOrder = detailOrderId ? orders.find((order) => order.id === detailOrderId) : undefined
   const currentPath = detailOrderId ? '/account/orders' : pathname
   const activeItem = navigation.find((item) => item.href === currentPath) || navigation[0]
-  const refresh = () => setOrders(getDemoOrders())
-  const pageTitle = useMemo(() => activeItem.label, [activeItem.label])
+  const pageTitle = activeItem.label
+
+  const orders = useMemo(
+    () => (ordersQuery.data ?? []).map((order) => toPortalOrder(order, catalogQuery.data?.services ?? [])),
+    [ordersQuery.data, catalogQuery.data?.services],
+  )
+  const detailOrder = detailOrderId ? orders.find((order) => order.id === detailOrderId) : undefined
+  const displayName = user?.fullName?.trim() || 'مشتری استودیو'
+
+  const ordersUnavailable = ordersQuery.isError || catalogQuery.isError
 
   return (
     <section className="portal-section">
@@ -64,11 +77,11 @@ export default function CustomerPortal({ pathname }: { pathname: string }) {
             <h1>پنل مشتریان</h1>
             <p>پیگیری سفارش، پروژه و ارتباط با استودیو در یک فضای یکپارچه.</p>
             <small className="portal-storage-note">
-              این پنل به احراز هویت یا سرور متصل نیست؛ اطلاعات نمایشی در LocalStorage همین مرورگر ذخیره می‌شوند.
+              اطلاعات این پنل از سرور استودیو خوانده می‌شود و فقط برای حساب شما نمایش داده می‌شود.
             </small>
           </div>
           <span className="portal-demo-label">
-            <Sparkles size={14} /> محیط نمایشی
+            <ShieldCheck size={14} /> حساب متصل
           </span>
         </div>
         <div className="portal-layout">
@@ -78,8 +91,8 @@ export default function CustomerPortal({ pathname }: { pathname: string }) {
                 <UserRound size={23} />
               </span>
               <div>
-                <strong>مشتری دمو</strong>
-                <small>حساب نمایشی</small>
+                <strong>{displayName}</strong>
+                <small dir="ltr">{user?.phone}</small>
               </div>
               <BadgeCheck size={17} />
             </div>
@@ -109,27 +122,60 @@ export default function CustomerPortal({ pathname }: { pathname: string }) {
             </a>
           </aside>
           <main className="portal-content" aria-label={pageTitle}>
-            {pathname === '/account' && <Dashboard orders={orders} />}
-            {pathname === '/account/estimates' && <EstimatesPage />}
-            {pathname === '/account/orders' && <OrdersPage orders={orders} />}
-            {detailOrderId && detailOrder && <OrderDetail order={detailOrder} onRefresh={refresh} />}
-            {detailOrderId && !detailOrder && (
+            {ordersUnavailable ? (
               <div className="portal-card">
-                <EmptyState
-                  title="سفارش پیدا نشد"
-                  description="ممکن است سفارش در این مرورگر ثبت نشده یا شناسه آن نادرست باشد."
-                  actionHref="/account/orders"
-                  actionLabel="بازگشت به سفارش‌ها"
-                />
+                <div className="portal-empty">
+                  <span>
+                    <RefreshCw size={27} />
+                  </span>
+                  <h3>دریافت اطلاعات پنل ناموفق بود</h3>
+                  <p>ارتباط با سرور برقرار نشد یا نشست شما منقضی شده است. دوباره تلاش کنید.</p>
+                  <button
+                    type="button"
+                    className="button button-primary"
+                    onClick={() => {
+                      void ordersQuery.refetch()
+                      void catalogQuery.refetch()
+                    }}
+                  >
+                    تلاش دوباره <RefreshCw size={15} />
+                  </button>
+                </div>
               </div>
+            ) : pathname === '/account/estimates' ? (
+              <EstimatesPage />
+            ) : pathname === '/account/profile' ? (
+              <ProfilePage />
+            ) : ordersQuery.isLoading ? (
+              <div className="portal-card">
+                <div className="portal-loading-row">
+                  <span className="auth-gate-spinner" aria-hidden="true" />
+                  در حال دریافت سفارش‌ها...
+                </div>
+              </div>
+            ) : (
+              <>
+                {pathname === '/account' && <Dashboard orders={orders} />}
+                {pathname === '/account/orders' && <OrdersPage orders={orders} />}
+                {detailOrderId && detailOrder && <OrderDetail order={detailOrder} />}
+                {detailOrderId && !detailOrder && (
+                  <div className="portal-card">
+                    <EmptyState
+                      title="سفارش پیدا نشد"
+                      description="این سفارش وجود ندارد یا به حساب شما تعلق ندارد."
+                      actionHref="/account/orders"
+                      actionLabel="بازگشت به سفارش‌ها"
+                    />
+                  </div>
+                )}
+                {pathname === '/account/projects' && <ProjectsPage orders={orders} />}
+                {pathname === '/account/contracts' && <ContractsPage orders={orders} />}
+                {pathname === '/account/invoices' && <InvoicesPage orders={orders} />}
+                {pathname === '/account/payments' && <PaymentsPage orders={orders} />}
+                {pathname === '/account/files' && <FilesPage orders={orders} />}
+                {pathname === '/account/messages' && <MessagesPage orders={orders} />}
+              </>
             )}
-            {pathname === '/account/projects' && <ProjectsPage orders={orders} />}
-            {pathname === '/account/contracts' && <ContractsPage orders={orders} />}
-            {pathname === '/account/invoices' && <InvoicesPage orders={orders} onRefresh={refresh} />}
-            {pathname === '/account/payments' && <PaymentsPage orders={orders} />}
-            {pathname === '/account/files' && <FilesPage orders={orders} />}
-            {pathname === '/account/messages' && <MessagesPage orders={orders} onRefresh={refresh} />}
-            {pathname === '/account/profile' && <ProfilePage />}
           </main>
         </div>
       </div>

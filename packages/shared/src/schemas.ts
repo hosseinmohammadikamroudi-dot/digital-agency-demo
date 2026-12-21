@@ -263,6 +263,12 @@ export const orderDirectSchema = estimateInputSchema.extend({
 
 export const orderCreateSchema = z.union([orderFromEstimateSchema, orderDirectSchema])
 
+export const orderCustomerSchema = z.object({
+  id: z.string(),
+  phone: z.string(),
+  fullName: z.string().nullable(),
+})
+
 export const orderSummarySchema = z.object({
   id: z.string(),
   code: z.string(),
@@ -274,8 +280,11 @@ export const orderSummarySchema = z.object({
   budget: budgetSchema,
   urgency: urgencySchema,
   services: z.array(z.string()),
+  customer: orderCustomerSchema,
   total: z.number(),
   monthly: z.number(),
+  paidTotal: z.number(),
+  dueTotal: z.number(),
   nextAction: z.string(),
   createdAt: z.string(),
   updatedAt: z.string(),
@@ -364,15 +373,21 @@ export const orderSchema = orderSummarySchema.extend({
 })
 
 export const orderResponseSchema = z.object({ order: orderSchema })
+export const paymentConfirmResponseSchema = z.object({ order: orderSchema })
 
 export const orderListQuerySchema = z.object({
   status: orderStatusSchema.optional(),
+  details: z.preprocess((value) => {
+    if (value === undefined || value === '') return false
+    if (typeof value === 'boolean') return value
+    return value === 'true' || value === '1'
+  }, z.boolean()),
   page: z.coerce.number().int().min(1).default(1),
   pageSize: z.coerce.number().int().min(1).max(50).default(20),
 })
 
 export const ordersResponseSchema = z.object({
-  items: z.array(orderSummarySchema),
+  items: z.array(z.union([orderSchema, orderSummarySchema])),
   total: z.number().int(),
   page: z.number().int(),
   pageSize: z.number().int(),
@@ -418,6 +433,11 @@ export const presignUploadResponseSchema = z.object({
   headers: z.record(z.string(), z.string()),
 })
 
+export const fileDownloadResponseSchema = z.object({
+  url: z.string(),
+  expiresInSeconds: z.number().int(),
+})
+
 export const paymentCreateSchema = z.object({
   provider: z.enum(['zarinpal', 'idpay', 'manual']).optional(),
   amount: z.number().int().positive().optional(),
@@ -440,8 +460,11 @@ export const paymentCallbackQuerySchema = z.object({
 export type BusinessInfo = z.infer<typeof businessInfoSchema>
 export type Estimate = z.infer<typeof estimateSchema>
 export type EstimateInput = z.infer<typeof estimateInputSchema>
+export type QuoteInput = z.infer<typeof quoteInputSchema>
+export type UpdateProfileInput = z.infer<typeof updateProfileSchema>
 export type Order = z.infer<typeof orderSchema>
 export type OrderSummary = z.infer<typeof orderSummarySchema>
+export type OrderCustomer = z.infer<typeof orderCustomerSchema>
 export type OrderCreateInput = z.infer<typeof orderCreateSchema>
 export type OrderStatusUpdate = z.infer<typeof orderStatusUpdateSchema>
 export type OrderLineItem = z.infer<typeof orderLineItemSchema>
@@ -454,6 +477,8 @@ export type Invoice = z.infer<typeof invoiceSchema>
 export type Contract = z.infer<typeof contractSchema>
 export type PresignUploadInput = z.infer<typeof presignUploadSchema>
 export type PresignUploadResponse = z.infer<typeof presignUploadResponseSchema>
+export type FileDownloadResponse = z.infer<typeof fileDownloadResponseSchema>
+export type OrderFileCreateInput = z.infer<typeof orderFileCreateSchema>
 export type PaymentCreateInput = z.infer<typeof paymentCreateSchema>
 export type PaymentCreateResponse = z.infer<typeof paymentCreateResponseSchema>
 export type User = z.infer<typeof userSchema>

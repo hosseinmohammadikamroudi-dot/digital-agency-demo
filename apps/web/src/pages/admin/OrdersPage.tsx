@@ -1,13 +1,15 @@
 import { useMemo, useState } from 'react'
-import { Activity, ArrowUpLeft, ListFilter, Search, ShieldCheck } from 'lucide-react'
+import { Activity, ArrowUpLeft, Check, ListFilter, Search, ShieldCheck, Wallet } from 'lucide-react'
+import type { OrderStatus } from '@agency/shared'
 import {
+  PAYMENT_PROVIDER_LABELS,
+  PAYMENT_STATUS_LABELS,
   formatDate,
   formatMoney,
   getOrderStatusLabel,
-  getPaidTotal,
-  type DemoOrder,
-  type DemoOrderStatus,
-} from '../../data/demoStore'
+  paymentStatusClass,
+  type PortalOrder,
+} from '../../data/portalOrder'
 import { describeOrderAnswers } from '../../data/orderAnswers'
 import type { PricingQuestion } from '../../data/pricing'
 import { filterOrders, type OrderFilterState, type OrderPaymentFilter, type OrderSort } from '../../lib/orderFilters'
@@ -18,23 +20,28 @@ function SelectedOrderPanel({
   order,
   questions,
   onChange,
+  onConfirmPayment,
+  busy,
+  pendingPaymentId,
 }: {
-  order: DemoOrder
+  order: PortalOrder
   questions: PricingQuestion[]
-  onChange: (id: string, status: DemoOrderStatus) => void
+  onChange: (id: string, status: OrderStatus) => void
+  onConfirmPayment: (orderId: string, paymentId: string) => void
+  busy: boolean
+  pendingPaymentId: string | null
 }) {
-  const paid = getPaidTotal(order)
-  const due = Math.max(0, order.total - paid)
   const answerGroups = useMemo(() => describeOrderAnswers(order.answers, questions), [order.answers, questions])
 
   return (
-    <section className="portal-card admin-card admin-selected-order" aria-label={`جزئیات سفارش ${order.id}`}>
+    <section className="portal-card admin-card admin-selected-order" aria-label={`جزئیات سفارش ${order.code}`}>
       <div className="portal-card-heading">
         <div>
-          <span className="portal-card-eyebrow">سفارش انتخاب‌شده · {order.id}</span>
+          <span className="portal-card-eyebrow">سفارش انتخاب‌شده · {order.code}</span>
           <h3>{order.title}</h3>
           <p>
-            {order.business.name || 'مشتری بدون نام'} · {formatDate(order.createdAt)} ·{' '}
+            {order.customer.fullName || order.business.name || 'مشتری بدون نام'}
+            {order.customer.phone ? ` · ${order.customer.phone}` : ''} · {formatDate(order.createdAt)} ·{' '}
             <span className={`portal-status ${statusClass(order.status)}`}>{getOrderStatusLabel(order.status)}</span>
           </p>
         </div>
@@ -42,7 +49,8 @@ function SelectedOrderPanel({
           <select
             className="admin-status-select"
             value={order.status}
-            onChange={(event) => onChange(order.id, event.target.value as DemoOrderStatus)}
+            disabled={busy}
+            onChange={(event) => onChange(order.id, event.target.value as OrderStatus)}
             aria-label="تغییر وضعیت سفارش انتخاب‌شده"
           >
             {statusOptions.map((item) => (
@@ -74,11 +82,11 @@ function SelectedOrderPanel({
         </div>
         <div>
           <dt>پرداخت‌شده</dt>
-          <dd>{formatMoney(paid)}</dd>
+          <dd>{formatMoney(order.paidTotal)}</dd>
         </div>
         <div>
           <dt>مانده</dt>
-          <dd>{formatMoney(due)}</dd>
+          <dd>{formatMoney(order.dueTotal)}</dd>
         </div>
         <div>
           <dt>پلن انتخابی</dt>
@@ -90,7 +98,7 @@ function SelectedOrderPanel({
         </div>
         <div>
           <dt>خدمات</dt>
-          <dd>{order.services.join('، ') || '—'}</dd>
+          <dd>{serviceLabel(order)}</dd>
         </div>
       </dl>
       <div className="portal-progress-track">
@@ -113,6 +121,44 @@ function SelectedOrderPanel({
           <strong>{formatMoney(order.total)}</strong>
         </div>
       </div>
+      <h4>پرداخت‌ها</h4>
+      {order.payments.length ? (
+        <div className="admin-payment-list">
+          {order.payments.map((payment) => {
+            const confirmable = payment.provider === 'manual' && payment.status === 'pending'
+            const confirming = pendingPaymentId === payment.id
+            return (
+              <div className="admin-payment-row" key={payment.id}>
+                <span className="portal-order-icon">
+                  <Wallet size={17} />
+                </span>
+                <div className="admin-payment-main">
+                  <strong>{formatMoney(payment.amount)}</strong>
+                  <small>
+                    {PAYMENT_PROVIDER_LABELS[payment.provider] ?? payment.method} · رسید {payment.receipt} ·{' '}
+                    {formatDate(payment.createdAt)}
+                  </small>
+                </div>
+                <span className={`portal-status ${paymentStatusClass(payment.status)}`}>
+                  {PAYMENT_STATUS_LABELS[payment.status]}
+                </span>
+                {confirmable && (
+                  <button
+                    type="button"
+                    className="button button-primary admin-payment-confirm"
+                    disabled={confirming}
+                    onClick={() => onConfirmPayment(order.id, payment.id)}
+                  >
+                    <Check size={14} /> {confirming ? 'در حال تأیید...' : 'تأیید پرداخت دستی'}
+                  </button>
+                )}
+              </div>
+            )
+          })}
+        </div>
+      ) : (
+        <p className="admin-inline-note">هنوز پرداختی برای این سفارش ثبت نشده است.</p>
+      )}
       {answerGroups.length > 0 && (
         <>
           <h4>پاسخ‌های نیازسنجی</h4>
@@ -141,10 +187,16 @@ export default function OrdersPage({
   orders,
   questions,
   onChange,
+  onConfirmPayment,
+  busyOrderId,
+  pendingPaymentId,
 }: {
-  orders: DemoOrder[]
+  orders: PortalOrder[]
   questions: PricingQuestion[]
-  onChange: (id: string, status: DemoOrderStatus) => void
+  onChange: (id: string, status: OrderStatus) => void
+  onConfirmPayment: (orderId: string, paymentId: string) => void
+  busyOrderId: string | null
+  pendingPaymentId: string | null
 }) {
   const [filters, setFilters] = useState<OrderFilterState>({
     query: '',
@@ -168,13 +220,22 @@ export default function OrdersPage({
       <PageHeading
         eyebrow="ORDER MANAGEMENT"
         title="مدیریت سفارش‌ها"
-        description="درخواست‌ها را بررسی کنید و با فیلترهای وضعیت، پرداخت و بازه زمانی سریع‌تر به سفارش موردنظر برسید."
+        description="درخواست‌ها را بررسی کنید، وضعیت را به‌روزرسانی کنید و پرداخت‌های دستی را تأیید کنید."
       />
-      {selectedOrder && <SelectedOrderPanel order={selectedOrder} questions={questions} onChange={onChange} />}
+      {selectedOrder && (
+        <SelectedOrderPanel
+          order={selectedOrder}
+          questions={questions}
+          onChange={onChange}
+          onConfirmPayment={onConfirmPayment}
+          busy={busyOrderId === selectedOrder.id}
+          pendingPaymentId={pendingPaymentId}
+        />
+      )}
       {selectedId && !selectedOrder && (
         <div className="admin-note">
           <ShieldCheck size={17} />
-          <span>سفارشی با شناسه «{selectedId}» در این مرورگر ثبت نشده است.</span>
+          <span>سفارشی با شناسه «{selectedId}» در سرور پیدا نشد.</span>
           <a className="portal-inline-link" href="/admin/orders">
             بستن
           </a>
@@ -195,7 +256,7 @@ export default function OrdersPage({
               <input
                 value={filters.query}
                 onChange={(event) => setFilter('query', event.target.value)}
-                placeholder="شناسه، نام یا حوزه فعالیت"
+                placeholder="کد، نام، شماره یا حوزه فعالیت"
                 aria-label="جست‌وجوی سفارش"
               />
             </label>
@@ -271,17 +332,21 @@ export default function OrdersPage({
                     <td>
                       <strong>{order.title}</strong>
                       <small>
-                        <code>{order.id}</code> · {formatDate(order.createdAt)}
+                        <code>{order.code}</code> ·{' '}
+                        {order.customer.fullName || order.customer.phone || 'مشتری بدون نام'} ·{' '}
+                        {formatDate(order.createdAt)}
                       </small>
                     </td>
                     <td className="admin-services-cell">{serviceLabel(order)}</td>
                     <td>{formatMoney(order.total)}</td>
-                    <td className="admin-positive">{formatMoney(getPaidTotal(order))}</td>
+                    <td className="admin-positive">{formatMoney(order.paidTotal)}</td>
                     <td>
                       <select
                         className="admin-status-select"
                         value={order.status}
-                        onChange={(event) => onChange(order.id, event.target.value as DemoOrderStatus)}
+                        disabled={busyOrderId === order.id}
+                        onChange={(event) => onChange(order.id, event.target.value as OrderStatus)}
+                        aria-label={`تغییر وضعیت سفارش ${order.code}`}
                       >
                         {statusOptions.map((item) => (
                           <option value={item.value} key={item.value}>

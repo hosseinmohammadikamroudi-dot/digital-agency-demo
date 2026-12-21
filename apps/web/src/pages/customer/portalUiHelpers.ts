@@ -1,7 +1,7 @@
-import { getOrderStatusLabel, type DemoOrder } from '../../data/demoStore'
+import { ORDER_STATUS_LABELS, type OrderStatus } from '@agency/shared'
 
-export const statusClass = (status: DemoOrder['status']) => `status-${status}`
-export const statusText = (status: DemoOrder['status']) => getOrderStatusLabel(status)
+export const statusClass = (status: OrderStatus) => `status-${status}`
+export const statusText = (status: OrderStatus) => ORDER_STATUS_LABELS[status]
 
 export const budgetLabels: Record<string, string> = {
   flexible: 'انعطاف‌پذیر',

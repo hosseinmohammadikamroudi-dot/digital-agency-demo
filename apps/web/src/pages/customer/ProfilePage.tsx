@@ -1,38 +1,31 @@
 import { useState, type FormEvent } from 'react'
-import { Check, LockKeyhole } from 'lucide-react'
-import { STORAGE_KEYS } from '../../data/storageKeys'
-
-type Profile = { name: string; email: string; phone: string }
-
-const defaultProfile: Profile = { name: 'مشتری دمو', email: '', phone: '' }
-
-function readProfile(): Profile {
-  try {
-    const raw = window.localStorage.getItem(STORAGE_KEYS.customerProfile)
-    if (!raw) return { ...defaultProfile }
-    const value = JSON.parse(raw) as Partial<Profile> | null
-    return {
-      name: typeof value?.name === 'string' ? value.name : defaultProfile.name,
-      email: typeof value?.email === 'string' ? value.email : '',
-      phone: typeof value?.phone === 'string' ? value.phone : '',
-    }
-  } catch {
-    return { ...defaultProfile }
-  }
-}
+import { AlertCircle, Check, LockKeyhole } from 'lucide-react'
+import { useAuth } from '../../auth/useAuth'
+import { toApiError } from '../../lib/api/client'
 
 export default function ProfilePage() {
-  const [profile, setProfile] = useState<Profile>(readProfile)
+  const { user, updateProfile } = useAuth()
+  const [fullName, setFullName] = useState(user?.fullName ?? '')
+  const [email, setEmail] = useState(user?.email ?? '')
+  const [pending, setPending] = useState(false)
   const [saved, setSaved] = useState(false)
-  const submit = (event: FormEvent<HTMLFormElement>) => {
+  const [error, setError] = useState<string | null>(null)
+
+  const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
+    setPending(true)
+    setSaved(false)
+    setError(null)
     try {
-      window.localStorage.setItem(STORAGE_KEYS.customerProfile, JSON.stringify(profile))
+      await updateProfile({ fullName: fullName.trim() || null, email: email.trim() || null })
       setSaved(true)
-    } catch {
-      setSaved(false)
+    } catch (requestError) {
+      setError(toApiError(requestError).message)
+    } finally {
+      setPending(false)
     }
   }
+
   return (
     <>
       <div className="portal-page-heading">
@@ -42,42 +35,55 @@ export default function ProfilePage() {
             اطلاعات حساب
           </span>
           <h2>پروفایل مشتری</h2>
-          <p>اطلاعات نمایشی خود را در این مرورگر مدیریت کنید.</p>
+          <p>نام و ایمیل حساب خود را ویرایش کنید؛ شماره موبایل شناسه ورود شماست.</p>
         </div>
       </div>
+      {error && (
+        <div className="portal-error-banner" role="alert">
+          <AlertCircle size={18} />
+          <div>
+            <strong>ذخیره تغییرات انجام نشد</strong>
+            <span>{error}</span>
+          </div>
+        </div>
+      )}
       <section className="portal-card">
         <form className="portal-profile-form" onSubmit={submit}>
           <label>
-            نام نمایشی
-            <input value={profile.name} onChange={(event) => setProfile({ ...profile, name: event.target.value })} />
+            نام و نام خانوادگی
+            <input
+              value={fullName}
+              onChange={(event) => setFullName(event.target.value)}
+              placeholder="نام نمایشی شما در پنل"
+              maxLength={120}
+            />
           </label>
           <label>
             ایمیل (اختیاری)
             <input
               type="email"
-              value={profile.email}
-              onChange={(event) => setProfile({ ...profile, email: event.target.value })}
+              value={email}
+              onChange={(event) => setEmail(event.target.value)}
               placeholder="در صورت تمایل وارد کنید"
+              maxLength={200}
             />
           </label>
           <label>
-            شماره تماس
-            <input
-              value={profile.phone}
-              onChange={(event) => setProfile({ ...profile, phone: event.target.value })}
-              placeholder="مثلاً ۰۹۱۲..."
-            />
+            شماره موبایل (شناسه ورود)
+            <input value={user?.phone ?? ''} dir="ltr" readOnly disabled />
+          </label>
+          <label>
+            نقش حساب
+            <input value={user?.roleId === 'super-admin' ? 'مدیر سیستم' : 'مشتری'} readOnly disabled />
           </label>
           <div className="portal-profile-note">
             <LockKeyhole size={17} />
-            <span>
-              این فرم حساب کاربری یا احراز هویت واقعی ایجاد نمی‌کند و اطلاعات فقط در همین مرورگر ذخیره می‌شود.
-            </span>
+            <span>اطلاعات پروفایل روی سرور ذخیره می‌شود و فقط برای حساب شما قابل مشاهده و ویرایش است.</span>
           </div>
-          <button className="button button-primary" type="submit">
-            ذخیره تغییرات <Check size={16} />
+          <button className="button button-primary" type="submit" disabled={pending}>
+            {pending ? 'در حال ذخیره...' : 'ذخیره تغییرات'} <Check size={16} />
           </button>
-          {saved && <span className="portal-saved-note">تغییرات در این مرورگر ذخیره شد.</span>}
+          {saved && <span className="portal-saved-note">اطلاعات پروفایل با موفقیت ذخیره شد.</span>}
         </form>
       </section>
     </>
