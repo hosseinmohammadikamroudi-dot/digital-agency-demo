@@ -1,60 +1,44 @@
 import { describe, expect, it } from 'vitest'
+import type { OrderStatus } from '@agency/shared'
 import { filterOrders, type OrderFilterState } from './orderFilters'
-import type { DemoOrder, DemoOrderStatus } from '../data/demoStore'
 
 const baseFilter: OrderFilterState = { query: '', status: 'all', payment: 'all', period: 'all', sort: 'newest' }
 const now = Date.parse('2026-12-20T10:00:00.000Z')
+
+type TestOrder = {
+  id: string
+  code: string
+  title: string
+  business: { name: string; industry: string }
+  status: OrderStatus
+  total: number
+  createdAt: string
+  payments: { amount: number; status?: string }[]
+}
 
 function makeOrder(
   id: string,
   options: {
     createdAt: string
-    status: DemoOrderStatus
+    status: OrderStatus
     total: number
     paid?: number
     title?: string
     industry?: string
   },
-): DemoOrder {
+): TestOrder {
   return {
     id,
-    estimateId: `EST-${id}`,
+    code: `ORD-${id}`,
     createdAt: options.createdAt,
-    updatedAt: options.createdAt,
     title: options.title ?? `پروژه ${id}`,
     business: {
       name: `کسب‌وکار ${id}`,
       industry: options.industry ?? 'خدمات',
-      audience: '',
-      goal: '',
-      currentSite: '',
-      notes: '',
     },
-    services: ['سئو'],
-    lineItems: [],
-    total: options.total,
-    monthly: 0,
-    plan: 'حرفه‌ای',
-    budget: 'flexible',
-    urgency: 'normal',
     status: options.status,
-    progress: 10,
-    nextAction: '',
-    milestones: [],
-    payments: options.paid
-      ? [
-          {
-            id: 'PAY-1',
-            amount: options.paid,
-            createdAt: options.createdAt,
-            method: 'دمو',
-            installment: 1,
-            receipt: 'R-1',
-          },
-        ]
-      : [],
-    messages: [],
-    files: [],
+    total: options.total,
+    payments: options.paid ? [{ amount: options.paid, status: 'paid' }] : [],
   }
 }
 
@@ -84,7 +68,7 @@ const orders = [
   }),
 ]
 
-const ids = (list: DemoOrder[]) => list.map((order) => order.id)
+const ids = (list: TestOrder[]) => list.map((order) => order.id)
 
 describe('filterOrders', () => {
   it('sorts newest first by default and oldest first on request', () => {

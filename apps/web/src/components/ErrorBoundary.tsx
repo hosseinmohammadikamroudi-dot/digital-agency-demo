@@ -32,8 +32,8 @@ export default class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBo
           </span>
           <h1>مشکلی در نمایش این صفحه پیش آمد.</h1>
           <p>
-            می‌توانید صفحه را دوباره بارگذاری کنید یا به صفحه اصلی برگردید. داده‌های ذخیره‌شده در این مرورگر پاک
-            نمی‌شوند.
+            می‌توانید صفحه را دوباره بارگذاری کنید یا به صفحه اصلی برگردید. اطلاعات حساب و سفارش‌های شما روی سرور محفوظ
+            می‌مانند.
           </p>
           {this.state.message && (
             <code className="error-boundary-detail" dir="ltr">

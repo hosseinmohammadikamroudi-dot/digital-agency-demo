@@ -6,16 +6,8 @@ import { useCatalog } from '../hooks/useCatalog'
 import { useCreateEstimate } from '../hooks/useEstimates'
 import { useCreateOrder } from '../hooks/useOrders'
 import { toApiError } from '../lib/api/client'
-import {
-  PLAN_PRICING,
-  calculateQuote,
-  isPlanSlug,
-  isServiceId,
-  resolveAnswers,
-  type PlanSlug,
-  type ServiceId,
-} from '../data/pricing'
-import { plans, services as contentServices } from '../data/siteContent'
+import { calculateQuote, isPlanSlug, isServiceId, resolveAnswers, type PlanSlug, type ServiceId } from '../data/pricing'
+import { serviceContentBySlug } from '../data/siteContent'
 import BusinessStep from './wizard/BusinessStep'
 import DetailsStep from './wizard/DetailsStep'
 import ExtrasStep from './wizard/ExtrasStep'
@@ -137,6 +129,13 @@ export default function EstimateWizard() {
 
   const pricingServices = useMemo(() => catalogQuery.data?.pricingServices ?? [], [catalogQuery.data])
   const questions = useMemo(() => catalogQuery.data?.questions ?? [], [catalogQuery.data])
+  const catalogPlans = useMemo(() => catalogQuery.data?.plans ?? [], [catalogQuery.data])
+
+  const effectivePlan = useMemo<PlanSlug>(() => {
+    if (catalogPlans.some((item) => item.slug === plan)) return plan
+    const fallback = catalogPlans.find((item) => item.featured) ?? catalogPlans[0]
+    return fallback?.slug ?? plan
+  }, [catalogPlans, plan])
 
   const defaultSelected = useMemo<ServiceId[]>(() => {
     if (selected !== null || !catalogQuery.data) return []
@@ -155,12 +154,12 @@ export default function EstimateWizard() {
       selectedExtras,
       budget,
       urgency,
-      plan,
+      plan: effectivePlan,
       step,
       saved,
       savedCode,
     })
-  }, [effectiveSelected, answers, business, selectedExtras, budget, urgency, plan, step, saved, savedCode])
+  }, [effectiveSelected, answers, business, selectedExtras, budget, urgency, effectivePlan, step, saved, savedCode])
 
   const resolvedAnswers = useMemo(
     () => resolveAnswers(effectiveSelected, questions, answers),
@@ -173,19 +172,21 @@ export default function EstimateWizard() {
         selected: effectiveSelected,
         answers: resolvedAnswers,
         selectedExtras,
-        plan,
+        plan: effectivePlan,
         services: pricingServices,
         questions,
+        plans: catalogPlans,
       }),
-    [effectiveSelected, resolvedAnswers, selectedExtras, plan, pricingServices, questions],
+    [effectiveSelected, resolvedAnswers, selectedExtras, effectivePlan, pricingServices, questions, catalogPlans],
   )
 
   const visibleServices = useMemo(
     () =>
-      contentServices.flatMap((service) => {
-        const configured = pricingServices.find((item) => item.id === service.slug && item.active)
-        if (!configured) return []
-        return [{ id: configured.id, icon: service.icon, summary: service.summary, label: configured.label }]
+      pricingServices.flatMap((configured) => {
+        if (!configured.active) return []
+        const meta = serviceContentBySlug.get(configured.id)
+        if (!meta) return []
+        return [{ id: configured.id, icon: meta.icon, summary: meta.summary, label: configured.label }]
       }),
     [pricingServices],
   )
@@ -220,7 +221,7 @@ export default function EstimateWizard() {
     selected: effectiveSelected,
     answers: resolvedAnswers,
     selectedExtras,
-    plan,
+    plan: effectivePlan,
     business,
     budget,
     urgency,
@@ -235,7 +236,7 @@ export default function EstimateWizard() {
       selectedExtras,
       budget,
       urgency,
-      plan,
+      plan: effectivePlan,
       step,
       saved,
       savedCode,
@@ -345,8 +346,9 @@ export default function EstimateWizard() {
             {step === 0 && (
               <ServiceStep
                 services={visibleServices}
+                plans={catalogPlans}
                 selected={effectiveSelected}
-                plan={plan}
+                plan={effectivePlan}
                 onToggle={toggleService}
                 onPlanChange={setPlan}
               />
@@ -420,10 +422,10 @@ export default function EstimateWizard() {
           <SummaryAside quote={quote} />
         </div>
         <p className="wizard-help wizard-plan-foot">
-          تعرفه محاسبه‌شده با ضریب پلن «{PLAN_PRICING[plan].name}» (×
-          {PLAN_PRICING[plan].multiplier.toLocaleString('fa-IR', { maximumFractionDigits: 2 })}) اعمال شده و تخفیف بسته
-          چندخدمتی به‌صورت شفاف در پیش‌نمایش نمایش داده می‌شود. پلن‌های موجود:{' '}
-          {plans.map((item) => item.name).join('، ')}.
+          تعرفه محاسبه‌شده با ضریب پلن «{quote.planLabel}» (×
+          {quote.planMultiplier.toLocaleString('fa-IR', { maximumFractionDigits: 2 })}) اعمال شده و تخفیف بسته چندخدمتی
+          به‌صورت شفاف در پیش‌نمایش نمایش داده می‌شود. پلن‌های موجود: {catalogPlans.map((item) => item.name).join('، ')}
+          .
         </p>
       </div>
     </section>

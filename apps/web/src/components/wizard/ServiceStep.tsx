@@ -1,16 +1,18 @@
 import { Check, Plus } from 'lucide-react'
-import { plans, services as contentServices } from '../../data/siteContent'
-import { DEFAULT_PLAN, PLAN_PRICING, isPlanSlug, type PlanSlug, type ServiceId } from '../../data/pricing'
+import type { Plan } from '@agency/shared'
+import { isPlanSlug, type PlanSlug, type ServiceId } from '../../data/pricing'
+import type { ServiceContentEntry } from '../../data/siteContent'
 
 type ServiceOption = {
   id: ServiceId
-  icon: (typeof contentServices)[number]['icon']
+  icon: ServiceContentEntry['icon']
   summary: string
   label: string
 }
 
 type ServiceStepProps = {
   services: ServiceOption[]
+  plans: Plan[]
   selected: ServiceId[]
   plan: PlanSlug
   onToggle: (id: ServiceId) => void
@@ -21,8 +23,8 @@ function formatMultiplier(multiplier: number): string {
   return multiplier.toLocaleString('fa-IR', { maximumFractionDigits: 2 })
 }
 
-export default function ServiceStep({ services, selected, plan, onToggle, onPlanChange }: ServiceStepProps) {
-  const selectedPlan = PLAN_PRICING[plan] ?? PLAN_PRICING[DEFAULT_PLAN]
+export default function ServiceStep({ services, plans, selected, plan, onToggle, onPlanChange }: ServiceStepProps) {
+  const selectedPlan = plans.find((item) => item.slug === plan) ?? plans[0]
   return (
     <div className="wizard-panel">
       <span className="wizard-kicker">مرحله ۱ از ۵</span>
@@ -64,7 +66,7 @@ export default function ServiceStep({ services, selected, plan, onToggle, onPlan
         <label htmlFor="wizard-plan">پلن پیشنهادی</label>
         <select
           id="wizard-plan"
-          value={plan}
+          value={selectedPlan?.slug ?? plan}
           onChange={(event) => {
             if (isPlanSlug(event.target.value)) onPlanChange(event.target.value)
           }}
@@ -75,10 +77,12 @@ export default function ServiceStep({ services, selected, plan, onToggle, onPlan
             </option>
           ))}
         </select>
-        <p className="wizard-help">
-          تعدیل پلن روی جمع برآورد اعمال می‌شود: {selectedPlan.name} با ضریب ×
-          {formatMultiplier(selectedPlan.multiplier)} — {selectedPlan.note}
-        </p>
+        {selectedPlan && (
+          <p className="wizard-help">
+            تعدیل پلن روی جمع برآورد اعمال می‌شود: {selectedPlan.name} با ضریب ×
+            {formatMultiplier(selectedPlan.multiplier)} — {selectedPlan.description}
+          </p>
+        )}
       </div>
     </div>
   )

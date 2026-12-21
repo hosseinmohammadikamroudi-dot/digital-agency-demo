@@ -1,3 +1,4 @@
+import type { LucideIcon } from 'lucide-react'
 import {
   Accessibility,
   Activity,
@@ -16,9 +17,25 @@ import {
   ShoppingBag,
   Sparkles,
 } from 'lucide-react'
-import { DEFAULT_SERVICES, PLAN_PRICING, type PlanSlug, type ServiceId } from './pricing'
+import type { Service } from '@agency/shared'
+import type { ServiceId } from './pricing'
 
-const serviceCatalog = [
+export type ServiceContentEntry = {
+  slug: ServiceId
+  number: string
+  tag: string
+  cardTag: string
+  icon: LucideIcon
+  summary: string
+  intro: string
+  outcomes: string[]
+  process: string[]
+  features: string[]
+  related: ServiceId[]
+}
+
+/** Static editorial metadata for the fixed service catalog; labels, prices and active state come from the API. */
+export const serviceContent: ServiceContentEntry[] = [
   {
     slug: 'web-design',
     number: '۰۱',
@@ -217,12 +234,7 @@ const serviceCatalog = [
   },
 ]
 
-const defaultServiceMap = new Map(DEFAULT_SERVICES.map((service) => [service.id, service]))
-
-export const services = serviceCatalog.map((service) => {
-  const base = defaultServiceMap.get(service.slug as ServiceId) ?? DEFAULT_SERVICES[0]
-  return { ...service, title: base.label, shortTitle: base.shortLabel }
-})
+export const serviceContentBySlug = new Map(serviceContent.map((service) => [service.slug, service]))
 
 export const projects = [
   {
@@ -310,59 +322,6 @@ export const projects = [
   },
 ]
 
-const planCatalog = [
-  {
-    slug: 'essential',
-    english: 'ESSENTIAL',
-    description: 'برای شروع حرفه‌ای و حضور آنلاین منسجم.',
-    featured: false,
-    bestFor: 'کسب‌وکارهای نوپا و وب‌سایت‌های معرفی',
-    features: [
-      'طراحی اختصاصی صفحات اصلی',
-      'نسخه واکنش‌گرا',
-      'ساختار فنی و سئوی پایه',
-      'فرم‌های تماس و درخواست',
-      'آموزش و راهنمای مدیریت',
-      'تحویل مستندات پروژه',
-    ],
-  },
-  {
-    slug: 'professional',
-    english: 'PROFESSIONAL',
-    description: 'برای کسب‌وکارهایی که به تجربه و امکانات گسترده‌تر نیاز دارند.',
-    featured: true,
-    bestFor: 'برندهای در حال رشد و فروشگاه‌ها',
-    features: [
-      'تمام امکانات پلن پایه',
-      'طراحی UI/UX عمیق‌تر',
-      'امکانات تعاملی و پنل پیشرفته',
-      'ساختار محتوایی و سئوی گسترده‌تر',
-      'اتصال سرویس‌های موردنیاز',
-      'پشتیبانی اولیه طبق توافق',
-    ],
-  },
-  {
-    slug: 'enterprise',
-    english: 'ENTERPRISE',
-    description: 'برای سامانه‌ها و پروژه‌های چندبخشی با نیازهای اختصاصی.',
-    featured: false,
-    bestFor: 'سازمان‌ها و محصولات دیجیتال پیچیده',
-    features: [
-      'معماری و تحلیل اختصاصی',
-      'نقش‌ها و دسترسی‌های چندسطحی',
-      'API و اتصال سامانه‌ها',
-      'امکانات سفارشی و توسعه‌پذیر',
-      'بررسی امنیت و پایش',
-      'برنامه نگهداری و SLA توافقی',
-    ],
-  },
-]
-
-export const plans = planCatalog.map((plan) => {
-  const pricing = PLAN_PRICING[plan.slug as PlanSlug]
-  return { ...plan, name: pricing.name, multiplier: pricing.multiplier }
-})
-
 export const faqs = [
   {
     q: 'آیا طراحی سایت با قالب آماده انجام می‌شود؟',
@@ -397,90 +356,30 @@ export const processStages = [
   { icon: Gauge, title: 'تحویل و رشد', text: 'آموزش، مستندات و مسیر پشتیبانی و بهبود را تحویل می‌دهیم.' },
 ]
 
-export const articles = [
-  {
-    slug: 'website-cost-guide',
-    category: 'راهنمای خرید',
-    readingTime: '۶ دقیقه',
-    title: 'هزینه طراحی سایت چگونه مشخص می‌شود؟',
-    excerpt: 'چرا نمی‌توان برای همه وب‌سایت‌ها یک قیمت ثابت تعیین کرد و چه عواملی در برآورد نهایی اثر دارند؟',
-    intro:
-      'هزینه طراحی سایت حاصل جمع چند تصمیم است: نوع محصول دیجیتال، حجم صفحات و جریان‌ها، سطح طراحی، امکانات، اتصال سرویس‌ها و میزان محتوای موردنیاز. برآورد دقیق زمانی ممکن می‌شود که محدوده کار روشن باشد.',
-    sections: [
-      {
-        heading: '۱. نوع و هدف وب‌سایت',
-        body: 'وب‌سایت معرفی، فروشگاه اینترنتی، سامانه رزرو و پلتفرم اختصاصی نیازهای متفاوتی دارند. هدف پروژه مشخص می‌کند چه بخش‌هایی ضروری‌اند و چه امکاناتی می‌توانند به فاز بعد منتقل شوند.',
-      },
-      {
-        heading: '۲. طراحی و تجربه کاربری',
-        body: 'طراحی اختصاصی، تحقیق کاربر، نمونه اولیه و تعداد الگوهای صفحه بر میزان کار اثر می‌گذارند. تعداد زیاد صفحات همیشه به معنی پیچیدگی زیاد نیست؛ گاهی یک جریان کاری پیچیده مهم‌تر از چندین صفحه ساده است.',
-      },
-      {
-        heading: '۳. امکانات و اتصال‌ها',
-        body: 'حساب کاربری، پرداخت، جست‌وجو، فیلتر، نقش‌های مختلف و اتصال به سامانه‌های بیرونی هرکدام نیازمند تحلیل و آزمون هستند. بهتر است قابلیت‌ها بر اساس ارزش و اولویت دسته‌بندی شوند.',
-      },
-      {
-        heading: '۴. محتوا، سئو و نگهداری',
-        body: 'تولید متن و تصویر، آماده‌سازی ساختار سئو و پشتیبانی پس از انتشار ممکن است بخشی از پیشنهاد اولیه یا خدمات جداگانه باشند. مرز هر مورد باید شفاف باشد.',
-      },
-      {
-        heading: '۵. چگونه یک برآورد قابل اعتماد بگیریم؟',
-        body: 'هدف کسب‌وکار، مخاطب، نمونه‌های مورد علاقه، صفحات اصلی، امکانات ضروری و محدودیت زمانی را آماده کنید. پیشنهاد خوب باید اقلام هزینه، مراحل، خروجی‌ها و موارد خارج از محدوده را توضیح دهد.',
-      },
-    ],
-  },
-  {
-    slug: 'custom-design-vs-template',
-    category: 'طراحی و توسعه',
-    readingTime: '۵ دقیقه',
-    title: 'طراحی اختصاصی یا قالب آماده؛ کدام مناسب‌تر است؟',
-    excerpt: 'انتخاب میان سرعت شروع، انعطاف‌پذیری، هزینه نگهداری و تناسب با نیاز واقعی کسب‌وکار.',
-    intro:
-      'پاسخ این سؤال برای همه کسب‌وکارها یکسان نیست. راه درست، مقایسه گزینه‌ها بر اساس نیاز و محدودیت پروژه است؛ نه خوب یا بد دانستن مطلق یک روش.',
-    sections: [
-      {
-        heading: 'قالب آماده چه زمانی منطقی است؟',
-        body: 'برای پروژه‌های ساده با نیازهای رایج، بودجه محدود و زمان شروع کوتاه، قالب آماده می‌تواند نقطه شروع مناسبی باشد؛ به شرط بررسی کیفیت، مجوز، امنیت و امکان نگهداری آن.',
-      },
-      {
-        heading: 'طراحی اختصاصی چه ارزشی دارد؟',
-        body: 'وقتی مسیر کاربر، مدل کسب‌وکار یا امکانات از الگوهای متداول فاصله می‌گیرند، طراحی اختصاصی امکان تصمیم‌گیری دقیق‌تر درباره ساختار، رابط و معماری را فراهم می‌کند.',
-      },
-      {
-        heading: 'هزینه فقط قیمت شروع نیست',
-        body: 'هزینه تغییرات آینده، وابستگی به افزونه‌ها، عملکرد، امنیت و نگهداری نیز باید بررسی شود. یک گزینه ارزان در شروع ممکن است در توسعه بعدی محدودیت ایجاد کند.',
-      },
-      {
-        heading: 'چطور تصمیم بگیریم؟',
-        body: 'نیازهای ضروری را از خواسته‌های ترجیحی جدا کنید. سپس گزینه‌ها را با معیارهایی مانند زمان، بودجه، انعطاف‌پذیری و مالکیت خروجی مقایسه کنید.',
-      },
-    ],
-  },
-  {
-    slug: 'seo-from-day-one',
-    category: 'سئو و محتوا',
-    readingTime: '۷ دقیقه',
-    title: 'سئو از روز اول یعنی چه؟',
-    excerpt: 'سئوی پایه در طراحی سایت چه مواردی را پوشش می‌دهد و چه کارهایی نیازمند برنامه مستمر هستند؟',
-    intro:
-      'سئو از روز اول به معنی تضمین رتبه یا رسیدن فوری به صفحه اول نیست. منظور این است که زیرساخت و ساختار سایت از ابتدا مانع غیرضروری برای فهم و بررسی صفحات توسط موتورهای جست‌وجو ایجاد نکند.',
-    sections: [
-      {
-        heading: 'ساختار قابل فهم صفحات',
-        body: 'آدرس‌های خوانا، سلسله‌مراتب عنوان‌ها، لینک‌های داخلی و ساختار محتوایی منظم به کاربران و موتورهای جست‌وجو کمک می‌کنند موضوع هر صفحه را بهتر درک کنند.',
-      },
-      {
-        heading: 'قابلیت خزش و ایندکس',
-        body: 'تنظیم درست robots، نقشه سایت، canonical، وضعیت پاسخ صفحات و جلوگیری از ایندکس ناخواسته بخش‌های خصوصی، بخشی از پایه فنی است.',
-      },
-      {
-        heading: 'عملکرد و تجربه موبایل',
-        body: 'سرعت، پایداری چیدمان و تجربه استفاده در موبایل در کیفیت کلی سایت اهمیت دارند. تصاویر بهینه و کد قابل نگهداری از تصمیم‌های مؤثر هستند.',
-      },
-      {
-        heading: 'سئوی مستمر با سئوی پایه فرق دارد',
-        body: 'تحقیق کلمات، تولید محتوا، تحلیل رقبا، لینک‌سازی و پایش عملکرد فعالیت‌هایی مستمرند و بهتر است در برنامه جداگانه تعریف شوند.',
-      },
-    ],
-  },
-]
+export type MarketingService = ServiceContentEntry & {
+  id: ServiceId
+  title: string
+  shortTitle: string
+  summary: string
+}
+
+type MarketingServiceInput = Pick<Service, 'id' | 'label' | 'shortLabel' | 'description'>
+
+export function toMarketingService(service: MarketingServiceInput): MarketingService | null {
+  const meta = serviceContentBySlug.get(service.id)
+  if (!meta) return null
+  return {
+    ...meta,
+    id: service.id,
+    title: service.label,
+    shortTitle: service.shortLabel,
+    summary: service.description.trim() || meta.summary,
+  }
+}
+
+export function toMarketingServices(services: readonly MarketingServiceInput[]): MarketingService[] {
+  return services.flatMap((service) => {
+    const mapped = toMarketingService(service)
+    return mapped ? [mapped] : []
+  })
+}

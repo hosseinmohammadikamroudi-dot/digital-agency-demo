@@ -1,8 +1,49 @@
-import { ArrowLeft, ArrowUpLeft, BadgeCheck, Check } from 'lucide-react'
-import { services } from '../../data/siteContent'
+import { ArrowLeft, ArrowUpLeft, BadgeCheck, Check, RefreshCw } from 'lucide-react'
+import { toMarketingService, toMarketingServices } from '../../data/siteContent'
+import { useCatalog } from '../../hooks/useCatalog'
+import { toApiError } from '../../lib/api/client'
 import { Breadcrumb, MarketingBand, NotFoundPage, PageHero, SectionIntro, ServiceCard } from './MarketingUi'
 
+function CatalogLoading({ label }: { label: string }) {
+  return (
+    <section className="marketing-section">
+      <div className="container">
+        <div className="portal-card">
+          <div className="portal-loading-row">
+            <span className="auth-gate-spinner" aria-hidden="true" />
+            {label}
+          </div>
+        </div>
+      </div>
+    </section>
+  )
+}
+
+function CatalogError({ message, onRetry }: { message: string; onRetry: () => void }) {
+  return (
+    <section className="marketing-section">
+      <div className="container">
+        <div className="portal-card">
+          <div className="portal-empty">
+            <span>
+              <RefreshCw size={27} />
+            </span>
+            <h3>دریافت کاتالوگ خدمات ناموفق بود</h3>
+            <p>{message}</p>
+            <button type="button" className="button button-primary" onClick={onRetry}>
+              تلاش دوباره <RefreshCw size={15} />
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+  )
+}
+
 export function ServicesIndex() {
+  const catalogQuery = useCatalog()
+  const services = toMarketingServices(catalogQuery.data?.services ?? [])
+
   return (
     <>
       <PageHero
@@ -17,20 +58,35 @@ export function ServicesIndex() {
         description="خدمات را می‌توانید جداگانه یا در قالب یک برنامه یکپارچه انتخاب کنید؛ هر پیشنهاد بر اساس نیاز واقعی کسب‌وکار شما شکل می‌گیرد."
       />
       <Breadcrumb current="خدمات" />
-      <section className="marketing-section">
-        <div className="container">
-          <SectionIntro
-            eyebrow="یک مجموعه، چند تخصص مکمل"
-            title="از ساخت زیرساخت تا جذب مخاطب"
-            description="هر خدمت خروجی و محدوده مشخص دارد. در صورت نیاز، چند خدمت را کنار هم قرار می‌دهیم تا تجربه‌ای منسجم از اولین تماس تا رشد پس از تحویل شکل بگیرد."
-          />
-          <div className="marketing-services-grid">
-            {services.map((service) => (
-              <ServiceCard key={service.slug} service={service} />
-            ))}
+      {catalogQuery.isLoading ? (
+        <CatalogLoading label="در حال دریافت خدمات از سرور..." />
+      ) : catalogQuery.isError ? (
+        <CatalogError message={toApiError(catalogQuery.error).message} onRetry={() => void catalogQuery.refetch()} />
+      ) : (
+        <section className="marketing-section">
+          <div className="container">
+            <SectionIntro
+              eyebrow="یک مجموعه، چند تخصص مکمل"
+              title="از ساخت زیرساخت تا جذب مخاطب"
+              description="هر خدمت خروجی و محدوده مشخص دارد. در صورت نیاز، چند خدمت را کنار هم قرار می‌دهیم تا تجربه‌ای منسجم از اولین تماس تا رشد پس از تحویل شکل بگیرد."
+            />
+            {services.length ? (
+              <div className="marketing-services-grid">
+                {services.map((service) => (
+                  <ServiceCard key={service.id} service={service} />
+                ))}
+              </div>
+            ) : (
+              <div className="portal-card">
+                <div className="portal-empty">
+                  <h3>در حال حاضر خدمت فعالی برای نمایش وجود ندارد</h3>
+                  <p>خدمات فعال از پنل مدیریت تعیین می‌شوند؛ لطفاً بعداً دوباره بررسی کنید.</p>
+                </div>
+              </div>
+            )}
           </div>
-        </div>
-      </section>
+        </section>
+      )}
       <MarketingBand
         eyebrow="پیشنهاد متناسب با پروژه شما"
         title="نمی‌دانید از کدام خدمت شروع کنید؟"
@@ -43,10 +99,53 @@ export function ServicesIndex() {
 }
 
 export function ServiceDetail({ slug }: { slug: string }) {
-  const service = services.find((item) => item.slug === slug)
+  const catalogQuery = useCatalog()
+
+  if (catalogQuery.isLoading) {
+    return (
+      <>
+        <PageHero
+          eyebrow="جزئیات خدمت / SERVICE"
+          title={
+            <>
+              جزئیات خدمت
+              <br />
+              <span>در حال بارگذاری</span>
+            </>
+          }
+          description="اطلاعات خدمت از کاتالوگ سرور خوانده می‌شود."
+        />
+        <CatalogLoading label="در حال دریافت اطلاعات خدمت..." />
+      </>
+    )
+  }
+
+  if (catalogQuery.isError) {
+    return (
+      <>
+        <PageHero
+          eyebrow="جزئیات خدمت / SERVICE"
+          title={
+            <>
+              دریافت اطلاعات
+              <br />
+              <span>ناموفق بود</span>
+            </>
+          }
+          description="ارتباط با سرور برقرار نشد؛ لطفاً دوباره تلاش کنید."
+        />
+        <CatalogError message={toApiError(catalogQuery.error).message} onRetry={() => void catalogQuery.refetch()} />
+      </>
+    )
+  }
+
+  const configured = catalogQuery.data?.services.find((item) => item.id === slug)
+  const service = configured ? toMarketingService(configured) : null
   if (!service) return <NotFoundPage />
+  const allServices = toMarketingServices(catalogQuery.data?.services ?? [])
+  const related = allServices.filter((item) => service.related.includes(item.id))
   const Icon = service.icon
-  const related = services.filter((item) => service.related.includes(item.slug))
+
   return (
     <>
       <PageHero
@@ -71,7 +170,7 @@ export function ServiceDetail({ slug }: { slug: string }) {
             <h2>{service.title} برای حل مسئله، نه صرفاً تحویل یک خروجی</h2>
             <p>{service.intro}</p>
             <div className="detail-cta-row">
-              <a className="button button-primary" href={`/estimate?service=${service.slug}`}>
+              <a className="button button-primary" href={`/estimate?service=${service.id}`}>
                 درخواست برآورد این خدمت <ArrowUpLeft size={17} />
               </a>
               <a className="text-link" href="/process">
@@ -162,7 +261,7 @@ export function ServiceDetail({ slug }: { slug: string }) {
             />
             <div className="marketing-services-grid related-services">
               {related.map((item) => (
-                <ServiceCard key={item.slug} service={item} />
+                <ServiceCard key={item.id} service={item} />
               ))}
             </div>
           </div>
@@ -172,7 +271,7 @@ export function ServiceDetail({ slug }: { slug: string }) {
         eyebrow="گام بعدی"
         title="برای این خدمت یک پیشنهاد متناسب می‌خواهید؟"
         description="نیازها و اولویت‌ها را مشخص کنید تا پیشنهاد اولیه شکل بگیرد."
-        href={`/estimate?service=${service.slug}`}
+        href={`/estimate?service=${service.id}`}
         cta="درخواست برآورد"
       />
     </>

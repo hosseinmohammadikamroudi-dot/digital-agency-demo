@@ -6,14 +6,19 @@ import {
   Layers3,
   MessageCircle,
   MonitorSmartphone,
+  RefreshCw,
   Target,
   Wallet,
 } from 'lucide-react'
 import EstimateWizard from '../../components/EstimateWizard'
-import { plans } from '../../data/siteContent'
+import { useCatalog } from '../../hooks/useCatalog'
+import { toApiError } from '../../lib/api/client'
 import { Breadcrumb, MarketingBand, PageHero, SectionIntro } from './MarketingUi'
 
 export function PricingPage() {
+  const catalogQuery = useCatalog()
+  const plans = catalogQuery.data?.plans ?? []
+
   return (
     <>
       <PageHero
@@ -40,36 +45,65 @@ export function PricingPage() {
               </p>
             </div>
           </div>
-          <div className="pricing-card-grid">
-            {plans.map((plan) => (
-              <article className={`pricing-card ${plan.featured ? 'pricing-card-featured' : ''}`} key={plan.slug}>
-                {plan.featured && <span className="pricing-popular">انتخاب پیشنهادی</span>}
-                <span className="pricing-english">{plan.english}</span>
-                <h2>{plan.name}</h2>
-                <p className="pricing-description">{plan.description}</p>
-                <div className="pricing-price">
-                  <strong>نیازمند برآورد</strong>
-                  <small>بر اساس دامنه و امکانات پروژه</small>
-                </div>
-                <a
-                  className={`button ${plan.featured ? 'button-primary' : 'button-outline'}`}
-                  href={`/estimate?plan=${plan.slug}`}
-                >
-                  انتخاب این مسیر <ArrowUpLeft size={17} />
-                </a>
-                <div className="pricing-divider" />
-                <span className="pricing-bestfor">مناسب برای: {plan.bestFor}</span>
-                <ul>
-                  {plan.features.map((feature) => (
-                    <li key={feature}>
-                      <Check size={15} />
-                      {feature}
-                    </li>
-                  ))}
-                </ul>
-              </article>
-            ))}
-          </div>
+          {catalogQuery.isLoading ? (
+            <div className="portal-card">
+              <div className="portal-loading-row">
+                <span className="auth-gate-spinner" aria-hidden="true" />
+                در حال دریافت پلن‌ها از سرور...
+              </div>
+            </div>
+          ) : catalogQuery.isError ? (
+            <div className="portal-card">
+              <div className="portal-empty">
+                <span>
+                  <RefreshCw size={27} />
+                </span>
+                <h3>دریافت پلن‌ها ناموفق بود</h3>
+                <p>{toApiError(catalogQuery.error).message}</p>
+                <button type="button" className="button button-primary" onClick={() => void catalogQuery.refetch()}>
+                  تلاش دوباره <RefreshCw size={15} />
+                </button>
+              </div>
+            </div>
+          ) : plans.length ? (
+            <div className="pricing-card-grid">
+              {plans.map((plan) => (
+                <article className={`pricing-card ${plan.featured ? 'pricing-card-featured' : ''}`} key={plan.slug}>
+                  {plan.featured && <span className="pricing-popular">انتخاب پیشنهادی</span>}
+                  <span className="pricing-english">{plan.english}</span>
+                  <h2>{plan.name}</h2>
+                  <p className="pricing-description">{plan.description}</p>
+                  <div className="pricing-price">
+                    <strong>نیازمند برآورد</strong>
+                    <small>بر اساس دامنه و امکانات پروژه</small>
+                  </div>
+                  <a
+                    className={`button ${plan.featured ? 'button-primary' : 'button-outline'}`}
+                    href={`/estimate?plan=${plan.slug}`}
+                  >
+                    انتخاب این مسیر <ArrowUpLeft size={17} />
+                  </a>
+                  <div className="pricing-divider" />
+                  <span className="pricing-bestfor">مناسب برای: {plan.bestFor}</span>
+                  <ul>
+                    {plan.features.map((feature) => (
+                      <li key={feature}>
+                        <Check size={15} />
+                        {feature}
+                      </li>
+                    ))}
+                  </ul>
+                </article>
+              ))}
+            </div>
+          ) : (
+            <div className="portal-card">
+              <div className="portal-empty">
+                <h3>پلن فعالی برای نمایش وجود ندارد</h3>
+                <p>پلن‌های فعال از پنل مدیریت تعیین می‌شوند.</p>
+              </div>
+            </div>
+          )}
         </div>
       </section>
       <section className="marketing-section marketing-section-soft">
@@ -143,8 +177,8 @@ export function EstimatePage() {
         <div className="admin-note">
           <MessageCircle size={17} />
           <span>
-            برای تغییر خدمات، تعرفه‌ها یا پرسش‌های ویزارد می‌توانید از پنل مدیریت استفاده کنید؛ تنظیمات در همین مرورگر
-            ذخیره می‌شوند.
+            خدمات، تعرفه‌ها و پرسش‌های ویزارد از کاتالوگ سرور خوانده می‌شوند و از پنل مدیریت قابل ویرایش هستند؛ تغییرات
+            پس از ذخیره در سرور، در ویزارد و صفحات عمومی اعمال می‌شوند.
           </span>
         </div>
       </div>

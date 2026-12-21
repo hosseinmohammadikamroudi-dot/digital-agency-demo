@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { ArrowLeft, KeyRound, RotateCcw, ShieldCheck, Smartphone } from 'lucide-react'
 import { normalizeIranianMobile, toLatinDigits } from '@agency/shared'
 import { useAuth } from '../auth/useAuth'
+import { homePathForUser } from '../auth/permissions'
 import { toApiError } from '../lib/api/client'
 import { authApi } from '../lib/api/endpoints'
 
@@ -11,10 +12,6 @@ function readRedirect(): string {
   const value = new URLSearchParams(window.location.search).get('redirect')
   if (value && value.startsWith('/') && !value.startsWith('//')) return value
   return ''
-}
-
-function homeForRole(user: { roleId: string; permissions: string[] }): string {
-  return user.roleId === 'super-admin' || user.permissions.includes('orders') ? '/admin' : '/account'
 }
 
 export default function LoginPage() {
@@ -32,7 +29,7 @@ export default function LoginPage() {
 
   useEffect(() => {
     if (status === 'authenticated' && user) {
-      window.location.replace(redirect || homeForRole(user))
+      window.location.replace(redirect || homePathForUser(user))
     }
   }, [status, user, redirect])
 
@@ -77,8 +74,7 @@ export default function LoginPage() {
     try {
       const result = await authApi.verifyOtp(normalizedPhone, code)
       login(result)
-      const admin = result.user.roleId === 'super-admin' || result.user.permissions.includes('orders')
-      window.location.assign(redirect || (admin ? '/admin' : '/account'))
+      window.location.assign(redirect || homePathForUser(result.user))
     } catch (verifyError) {
       setError(toApiError(verifyError).message)
       setPending(false)

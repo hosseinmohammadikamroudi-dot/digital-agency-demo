@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { ArrowUpLeft, FileText, Search } from 'lucide-react'
-import { services } from '../../data/siteContent'
+import { DEFAULT_SERVICES } from '@agency/shared'
+import { toMarketingServices } from '../../data/siteContent'
+import { useCatalog } from '../../hooks/useCatalog'
 
 type SearchEntry = {
   title: string
@@ -10,7 +12,7 @@ type SearchEntry = {
   keywords: string
 }
 
-const searchEntries: SearchEntry[] = [
+const baseSearchEntries: SearchEntry[] = [
   { title: 'صفحه اصلی', description: 'معرفی استودیو و خدمات اصلی', href: '/', keywords: 'خانه شروع معرفی' },
   {
     title: 'خدمات دیجیتال',
@@ -18,12 +20,6 @@ const searchEntries: SearchEntry[] = [
     href: '/services',
     keywords: 'خدمات سرویس ها فهرست',
   },
-  ...services.map((service) => ({
-    title: service.title,
-    description: service.summary,
-    href: `/services/${service.slug}`,
-    keywords: `${service.shortTitle} ${service.tag} ${service.cardTag} ${service.slug}`,
-  })),
   {
     title: 'نمونه‌کارها',
     description: 'مشاهده پروژه‌های مفهومی',
@@ -83,10 +79,22 @@ const searchEntries: SearchEntry[] = [
 ]
 
 export default function QuickSearch() {
+  const catalogQuery = useCatalog()
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
   const [activeIndex, setActiveIndex] = useState(0)
   const inputRef = useRef<HTMLInputElement>(null)
+
+  const searchEntries = useMemo<SearchEntry[]>(() => {
+    const catalogServices = toMarketingServices(catalogQuery.data ? catalogQuery.data.services : DEFAULT_SERVICES)
+    const serviceEntries: SearchEntry[] = catalogServices.map((service) => ({
+      title: service.title,
+      description: service.summary,
+      href: `/services/${service.id}`,
+      keywords: `${service.shortTitle} ${service.tag} ${service.cardTag} ${service.id}`,
+    }))
+    return [...baseSearchEntries.slice(0, 2), ...serviceEntries, ...baseSearchEntries.slice(2)]
+  }, [catalogQuery.data])
 
   const results = useMemo(() => {
     const value = query.trim().toLocaleLowerCase('fa-IR')
@@ -96,7 +104,7 @@ export default function QuickSearch() {
         `${entry.title} ${entry.description} ${entry.keywords}`.toLocaleLowerCase('fa-IR').includes(value),
       )
       .slice(0, 9)
-  }, [query])
+  }, [query, searchEntries])
 
   const openSearch = () => {
     setQuery('')

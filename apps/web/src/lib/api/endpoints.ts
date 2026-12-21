@@ -1,4 +1,10 @@
 import type {
+  AdminUser,
+  AdminUserUpdateInput,
+  Article,
+  ArticleCreateInput,
+  ArticleUpdateInput,
+  Catalog,
   Estimate,
   EstimateInput,
   FileDownloadResponse,
@@ -15,12 +21,20 @@ import type {
   PaymentCreateInput,
   PaymentCreateResponse,
   Plan,
+  PlanUpdateInput,
   PresignUploadInput,
   PresignUploadResponse,
   Question,
+  QuestionCreateInput,
+  QuestionUpdateInput,
   QuoteInput,
   QuoteResponse,
+  Role,
+  RoleCreateInput,
+  RoleUpdateInput,
   Service,
+  ServicePricingUpdateInput,
+  ServiceUpdateInput,
   UpdateProfileInput,
   User,
 } from '@agency/shared'
@@ -71,6 +85,64 @@ export const catalogApi = {
   services: () => apiRequest<{ items: Service[] }>('/catalog/services'),
   questions: () => apiRequest<{ items: Question[] }>('/catalog/questions'),
   plans: () => apiRequest<{ items: Plan[] }>('/catalog/plans'),
+}
+
+export const articlesApi = {
+  list: (params: { category?: string } = {}) => apiRequest<{ items: Article[] }>(`/articles${buildQuery(params)}`),
+  get: (slug: string) => apiRequest<{ article: Article }>(`/articles/${encodeURIComponent(slug)}`),
+}
+
+export type AdminUsersParams = {
+  query?: string
+  role?: string
+  active?: boolean
+  page?: number
+  pageSize?: number
+}
+
+export type AdminUsersListResponse = {
+  items: AdminUser[]
+  total: number
+  page: number
+  pageSize: number
+}
+
+export const adminApi = {
+  catalog: () => apiRequest<Catalog>('/admin/catalog'),
+  updateService: (id: string, input: ServiceUpdateInput) =>
+    apiRequest<{ service: Service }>(`/admin/catalog/services/${id}`, { method: 'PATCH', body: input }),
+  updateServicePricing: (id: string, input: ServicePricingUpdateInput) =>
+    apiRequest<{ service: Service }>(`/admin/catalog/services/${id}/pricing`, { method: 'PATCH', body: input }),
+  updatePlan: (slug: string, input: PlanUpdateInput) =>
+    apiRequest<{ plan: Plan }>(`/admin/catalog/plans/${slug}`, { method: 'PATCH', body: input }),
+  createQuestion: (input: QuestionCreateInput) =>
+    apiRequest<{ question: Question }>('/admin/catalog/questions', { method: 'POST', body: input }),
+  updateQuestion: (id: string, input: QuestionUpdateInput) =>
+    apiRequest<{ question: Question }>(`/admin/catalog/questions/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: input,
+    }),
+  deleteQuestion: (id: string) =>
+    apiRequest<{ ok: true }>(`/admin/catalog/questions/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  articles: () => apiRequest<{ items: Article[] }>('/admin/articles'),
+  createArticle: (input: ArticleCreateInput) =>
+    apiRequest<{ article: Article }>('/admin/articles', { method: 'POST', body: input }),
+  updateArticle: (id: string, input: ArticleUpdateInput) =>
+    apiRequest<{ article: Article }>(`/admin/articles/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: input,
+    }),
+  deleteArticle: (id: string) =>
+    apiRequest<{ ok: true }>(`/admin/articles/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  roles: () => apiRequest<{ items: Role[] }>('/admin/roles'),
+  createRole: (input: RoleCreateInput) => apiRequest<{ role: Role }>('/admin/roles', { method: 'POST', body: input }),
+  updateRole: (id: string, input: RoleUpdateInput) =>
+    apiRequest<{ role: Role }>(`/admin/roles/${encodeURIComponent(id)}`, { method: 'PATCH', body: input }),
+  deleteRole: (id: string) => apiRequest<{ ok: true }>(`/admin/roles/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  users: (params: AdminUsersParams = {}) =>
+    apiRequest<AdminUsersListResponse>(`/admin/users${buildQuery({ ...params })}`),
+  updateUser: (id: string, input: AdminUserUpdateInput) =>
+    apiRequest<{ user: AdminUser }>(`/admin/users/${encodeURIComponent(id)}`, { method: 'PATCH', body: input }),
 }
 
 export const quotesApi = {

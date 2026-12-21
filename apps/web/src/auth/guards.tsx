@@ -53,8 +53,8 @@ export function RequireAdmin({ children }: { children: ReactNode }) {
             </span>
             <h1>دسترسی مدیریت ندارید</h1>
             <p>
-              حساب شما با نقش مشتری وارد شده است. برای ورود به پنل مدیریت با شماره مدیر سیستم وارد شوید یا به پنل مشتری
-              برگردید.
+              حساب شما مجوز دسترسی به بخش مدیریت را ندارد. برای ورود به پنل مدیریت با حساب دارای دسترسی مناسب وارد شوید
+              یا به پنل مشتری برگردید.
             </p>
             <div className="auth-denied-actions">
               <a className="button button-primary" href="/account">

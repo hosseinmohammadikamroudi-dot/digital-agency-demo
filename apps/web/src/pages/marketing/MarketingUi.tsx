@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
-import { ArrowLeft, ArrowUpLeft, Sparkles } from 'lucide-react'
-import { services } from '../../data/siteContent'
+import { ArrowLeft, ArrowUpLeft } from 'lucide-react'
+import type { MarketingService } from '../../data/siteContent'
 
 export function PageHero({
   eyebrow,
@@ -58,7 +58,7 @@ export function SectionIntro({ eyebrow, title, description }: { eyebrow: string;
   )
 }
 
-export function ServiceCard({ service }: { service: (typeof services)[number] }) {
+export function ServiceCard({ service }: { service: MarketingService }) {
   const Icon = service.icon
   return (
     <a className="marketing-service-card" href={`/services/${service.slug}`}>
@@ -84,7 +84,7 @@ export function NotFoundPage() {
       <div className="container not-found">
         <span>۴۰۴</span>
         <h1>این صفحه پیدا نشد.</h1>
-        <p>ممکن است نشانی تغییر کرده باشد یا صفحه هنوز در نسخه نمایشی ساخته نشده باشد.</p>
+        <p>ممکن است نشانی تغییر کرده باشد یا این صفحه در دسترس نباشد.</p>
         <a className="button button-primary" href="/">
           بازگشت به صفحه اصلی <ArrowUpLeft size={17} />
         </a>
@@ -122,14 +122,5 @@ export function MarketingBand({
         </a>
       </div>
     </section>
-  )
-}
-
-export function DemoNote({ children }: { children: ReactNode }) {
-  return (
-    <div className="admin-note">
-      <Sparkles size={17} />
-      <span>{children}</span>
-    </div>
   )
 }

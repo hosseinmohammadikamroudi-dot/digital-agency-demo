@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import type { OtpVerifyResponse, UpdateProfileInput, User } from '@agency/shared'
+import type { OtpVerifyResponse, Permission, UpdateProfileInput, User } from '@agency/shared'
 import { clearToken, getToken, setToken, setUnauthorizedHandler } from '../lib/api/client'
 import { authApi } from '../lib/api/endpoints'
 import { AuthContext, type AuthContextValue, type AuthStatus } from './AuthContext'
+import { hasPermission as checkPermission, isAdminUser } from './permissions'
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient()
@@ -81,17 +82,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return updated
   }, [])
 
+  const hasPermission = useCallback((permission: Permission) => checkPermission(user, permission), [user])
+
   const value = useMemo<AuthContextValue>(
     () => ({
       status,
       user,
-      isAdmin: Boolean(user && (user.roleId === 'super-admin' || user.permissions.includes('orders'))),
+      isAdmin: isAdminUser(user),
+      hasPermission,
       login,
       logout,
       refreshUser,
       updateProfile,
     }),
-    [status, user, login, logout, refreshUser, updateProfile],
+    [status, user, hasPermission, login, logout, refreshUser, updateProfile],
   )
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>

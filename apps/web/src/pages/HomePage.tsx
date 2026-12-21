@@ -10,13 +10,16 @@ import {
   Gauge,
   LockKeyhole,
   PenTool,
+  RefreshCw,
   ShieldCheck,
   Sparkles,
   TrendingUp,
   Zap,
 } from 'lucide-react'
 import SectionHeading from '../components/SectionHeading'
-import { services } from '../data/siteContent'
+import { toMarketingServices } from '../data/siteContent'
+import { useCatalog } from '../hooks/useCatalog'
+import { toApiError } from '../lib/api/client'
 
 const promises = [
   {
@@ -45,6 +48,9 @@ const steps = [
 ]
 
 export default function HomePage() {
+  const catalogQuery = useCatalog()
+  const services = toMarketingServices(catalogQuery.data?.services ?? [])
+
   return (
     <>
       <section className="hero-section">
@@ -217,24 +223,53 @@ export default function HomePage() {
             title="همه قطعات مسیر دیجیتال،"
             description="از نقطه شروع تا توسعه و نگهداری؛ خدمات را متناسب با نیاز پروژه کنار هم می‌چینیم."
           />
-          <div className="services-grid">
-            {services.map(({ slug, icon: Icon, number, title, summary, cardTag }) => (
-              <article className="service-card" key={slug}>
-                <div className="service-card-top">
-                  <span className="service-icon">
-                    <Icon size={21} strokeWidth={1.8} />
-                  </span>
-                  <span className="service-number">{number}</span>
-                </div>
-                <span className="service-tag">{cardTag}</span>
-                <h3>{title}</h3>
-                <p>{summary}</p>
-                <a href={`/services/${slug}`} className="service-link" aria-label={`اطلاعات بیشتر درباره ${title}`}>
-                  <ArrowUpLeft size={17} />
-                </a>
-              </article>
-            ))}
-          </div>
+          {catalogQuery.isLoading ? (
+            <div className="portal-card">
+              <div className="portal-loading-row">
+                <span className="auth-gate-spinner" aria-hidden="true" />
+                در حال دریافت خدمات از سرور...
+              </div>
+            </div>
+          ) : catalogQuery.isError ? (
+            <div className="portal-card">
+              <div className="portal-empty">
+                <span>
+                  <RefreshCw size={27} />
+                </span>
+                <h3>دریافت خدمات ناموفق بود</h3>
+                <p>{toApiError(catalogQuery.error).message}</p>
+                <button type="button" className="button button-primary" onClick={() => void catalogQuery.refetch()}>
+                  تلاش دوباره <RefreshCw size={15} />
+                </button>
+              </div>
+            </div>
+          ) : services.length ? (
+            <div className="services-grid">
+              {services.map(({ id, icon: Icon, number, title, summary, cardTag }) => (
+                <article className="service-card" key={id}>
+                  <div className="service-card-top">
+                    <span className="service-icon">
+                      <Icon size={21} strokeWidth={1.8} />
+                    </span>
+                    <span className="service-number">{number}</span>
+                  </div>
+                  <span className="service-tag">{cardTag}</span>
+                  <h3>{title}</h3>
+                  <p>{summary}</p>
+                  <a href={`/services/${id}`} className="service-link" aria-label={`اطلاعات بیشتر درباره ${title}`}>
+                    <ArrowUpLeft size={17} />
+                  </a>
+                </article>
+              ))}
+            </div>
+          ) : (
+            <div className="portal-card">
+              <div className="portal-empty">
+                <h3>در حال حاضر خدمت فعالی برای نمایش وجود ندارد</h3>
+                <p>خدمات فعال از پنل مدیریت تعیین می‌شوند.</p>
+              </div>
+            </div>
+          )}
         </div>
       </section>
 

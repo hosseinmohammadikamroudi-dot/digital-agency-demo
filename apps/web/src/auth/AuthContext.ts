@@ -1,5 +1,5 @@
 import { createContext } from 'react'
-import type { OtpVerifyResponse, UpdateProfileInput, User } from '@agency/shared'
+import type { Permission, OtpVerifyResponse, UpdateProfileInput, User } from '@agency/shared'
 
 export type AuthStatus = 'loading' | 'authenticated' | 'anonymous'
 
@@ -7,6 +7,7 @@ export type AuthContextValue = {
   status: AuthStatus
   user: User | null
   isAdmin: boolean
+  hasPermission: (permission: Permission) => boolean
   login: (result: OtpVerifyResponse) => void
   logout: () => Promise<void>
   refreshUser: () => Promise<void>

@@ -1,10 +1,15 @@
 import { ArrowLeft, ArrowUpLeft, Instagram, Linkedin, Send } from 'lucide-react'
-import { services } from '../data/siteContent'
+import { DEFAULT_SERVICES } from '@agency/shared'
+import { toMarketingServices } from '../data/siteContent'
 import { siteConfig } from '../data/siteConfig'
+import { useCatalog } from '../hooks/useCatalog'
 
 const socialIcons = [Instagram, Linkedin, Send]
 
 export default function SiteFooter() {
+  const catalogQuery = useCatalog()
+  const services = toMarketingServices(catalogQuery.data ? catalogQuery.data.services : DEFAULT_SERVICES)
+
   return (
     <footer className="site-footer" id="contact">
       <div className="container">
@@ -63,7 +68,7 @@ export default function SiteFooter() {
           <div className="footer-links">
             <h3>خدمات ما</h3>
             {services.map((service) => (
-              <a href={`/services/${service.slug}`} key={service.slug}>
+              <a href={`/services/${service.id}`} key={service.id}>
                 {service.title}
                 <ArrowLeft size={13} />
               </a>
