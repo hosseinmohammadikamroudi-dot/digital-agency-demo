@@ -1,29 +1,25 @@
 export const STORAGE_KEYS = {
   theme: 'agency-theme',
-  orders: 'agency-demo-orders',
-  estimates: 'agency-demo-estimates',
-  customerProfile: 'agency-demo-customer-profile',
-  notificationsRead: 'agency-demo-notifications-read',
-  adminServices: 'agency-admin-services',
-  adminQuestions: 'agency-admin-questions',
-  adminArticles: 'agency-admin-articles',
-  adminRoles: 'agency-admin-roles',
+  notificationsRead: 'agency-notifications-read',
 } as const
 
-/** All browser-stored demo data that the "clear demo data" action removes. Theme preference is kept. */
-export const DEMO_DATA_KEYS = [
-  STORAGE_KEYS.orders,
-  STORAGE_KEYS.estimates,
-  STORAGE_KEYS.customerProfile,
-  STORAGE_KEYS.notificationsRead,
-  STORAGE_KEYS.adminServices,
-  STORAGE_KEYS.adminQuestions,
-  STORAGE_KEYS.adminArticles,
-  STORAGE_KEYS.adminRoles,
+/** Browser-only keys from the earlier demo phases. Real data now lives on the API. */
+export const LEGACY_DEMO_KEYS = [
+  'agency-demo-orders',
+  'agency-demo-estimates',
+  'agency-demo-customer-profile',
+  'agency-demo-notifications-read',
+  'agency-admin-services',
+  'agency-admin-questions',
+  'agency-admin-articles',
+  'agency-admin-roles',
 ] as const
 
-export function clearDemoData(): void {
-  for (const key of DEMO_DATA_KEYS) {
+/** Local browser data that the settings cleanup action removes. The theme preference is kept. */
+export const LOCAL_BROWSER_DATA_KEYS = [STORAGE_KEYS.notificationsRead, ...LEGACY_DEMO_KEYS] as const
+
+export function clearLocalBrowserData(): void {
+  for (const key of LOCAL_BROWSER_DATA_KEYS) {
     try {
       window.localStorage.removeItem(key)
     } catch {

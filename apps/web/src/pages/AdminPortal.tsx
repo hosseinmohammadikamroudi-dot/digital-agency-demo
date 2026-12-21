@@ -14,24 +14,17 @@ import {
   Moon,
   RefreshCw,
   Settings,
+  ShieldAlert,
   ShieldCheck,
   Sparkles,
   Sun,
+  UserRound,
   Users,
 } from 'lucide-react'
-import type { OrderStatus } from '@agency/shared'
+import type { OrderStatus, Permission } from '@agency/shared'
 import { useAuth } from '../auth/useAuth'
+import { homePathForUser } from '../auth/permissions'
 import { PhaseSixQuickTools } from '../components/PhaseSixTools'
-import {
-  getAdminArticles,
-  getAdminQuestions,
-  getAdminRoles,
-  getAdminServices,
-  type AdminArticle,
-  type AdminQuestion,
-  type AdminRole,
-  type AdminService,
-} from '../data/adminStore'
 import { toPortalOrder } from '../data/portalOrder'
 import { statusForProgress } from '../data/orderWorkflow'
 import { useCatalog } from '../hooks/useCatalog'
@@ -46,20 +39,31 @@ import ProjectsPage from './admin/ProjectsPage'
 import RolesPage from './admin/RolesPage'
 import ServicesPage from './admin/ServicesPage'
 import SettingsPage from './admin/SettingsPage'
+import UsersPage from './admin/UsersPage'
 import WizardBuilderPage from './admin/WizardBuilderPage'
 
-const navigation = [
-  { href: '/admin', label: 'داشبورد', icon: LayoutDashboard },
-  { href: '/admin/customers', label: 'مشتریان', icon: Users },
-  { href: '/admin/orders', label: 'سفارش‌ها', icon: ClipboardList },
-  { href: '/admin/projects', label: 'پروژه‌ها', icon: FolderOpen },
-  { href: '/admin/services', label: 'خدمات', icon: BriefcaseBusiness },
-  { href: '/admin/pricing', label: 'تعرفه‌ها', icon: CircleDollarSign },
-  { href: '/admin/wizard', label: 'فرم‌ساز ویزارد', icon: Sparkles },
-  { href: '/admin/content', label: 'محتوا', icon: BookOpen },
-  { href: '/admin/roles', label: 'نقش‌ها و دسترسی‌ها', icon: ShieldCheck },
-  { href: '/admin/settings', label: 'تنظیمات', icon: Settings },
+type AdminNavigationItem = {
+  href: string
+  label: string
+  icon: typeof LayoutDashboard
+  permissions: readonly Permission[]
+}
+
+const navigation: AdminNavigationItem[] = [
+  { href: '/admin', label: 'داشبورد', icon: LayoutDashboard, permissions: ['dashboard'] },
+  { href: '/admin/customers', label: 'مشتریان', icon: Users, permissions: ['customers'] },
+  { href: '/admin/orders', label: 'سفارش‌ها', icon: ClipboardList, permissions: ['orders'] },
+  { href: '/admin/projects', label: 'پروژه‌ها', icon: FolderOpen, permissions: ['projects'] },
+  { href: '/admin/services', label: 'خدمات', icon: BriefcaseBusiness, permissions: ['services'] },
+  { href: '/admin/pricing', label: 'تعرفه‌ها', icon: CircleDollarSign, permissions: ['pricing'] },
+  { href: '/admin/wizard', label: 'فرم‌ساز ویزارد', icon: Sparkles, permissions: ['wizard'] },
+  { href: '/admin/content', label: 'محتوا', icon: BookOpen, permissions: ['content'] },
+  { href: '/admin/roles', label: 'نقش‌ها و دسترسی‌ها', icon: ShieldCheck, permissions: ['roles', 'users'] },
+  { href: '/admin/users', label: 'کاربران', icon: UserRound, permissions: ['users'] },
+  { href: '/admin/settings', label: 'تنظیمات', icon: Settings, permissions: ['settings'] },
 ]
+
+const ORDERS_PAGES = new Set(['/admin', '/admin/customers', '/admin/orders', '/admin/projects'])
 
 export default function AdminPortal({
   pathname,
@@ -70,8 +74,15 @@ export default function AdminPortal({
   isDark: boolean
   onToggleTheme: () => void
 }) {
-  const { user, logout } = useAuth()
-  const ordersQuery = useOrders()
+  const { user, hasPermission, logout } = useAuth()
+  const requestedItem = navigation.find((item) => item.href === pathname) ?? navigation[0]
+  const canAccessRequested = requestedItem.permissions.some((permission) => hasPermission(permission))
+  const allowedNavigation = navigation.filter((item) =>
+    item.permissions.some((permission) => hasPermission(permission)),
+  )
+  const activeItem = allowedNavigation.find((item) => item.href === requestedItem.href) ?? allowedNavigation[0]
+  const needsOrders = canAccessRequested && ORDERS_PAGES.has(requestedItem.href) && hasPermission('orders')
+  const ordersQuery = useOrders({ enabled: needsOrders })
   const catalogQuery = useCatalog()
   const updateStatus = useUpdateOrderStatus()
   const confirmPayment = useConfirmPayment()
@@ -79,12 +90,8 @@ export default function AdminPortal({
   const [busyOrderId, setBusyOrderId] = useState<string | null>(null)
   const [pendingPaymentId, setPendingPaymentId] = useState<string | null>(null)
 
-  const [services, setServices] = useState<AdminService[]>(() => getAdminServices())
-  const [questions, setQuestions] = useState<AdminQuestion[]>(() => getAdminQuestions())
-  const [articles, setArticles] = useState<AdminArticle[]>(() => getAdminArticles())
-  const [roles, setRoles] = useState<AdminRole[]>(() => getAdminRoles())
-  const activeItem = navigation.find((item) => item.href === pathname) || navigation[0]
   const displayName = user?.fullName?.trim() || 'مدیر سیستم'
+  const homePath = homePathForUser(user)
 
   const orders = useMemo(
     () => (ordersQuery.data ?? []).map((order) => toPortalOrder(order, catalogQuery.data?.services ?? [])),
@@ -132,19 +139,42 @@ export default function AdminPortal({
   }
 
   let page: ReactNode
-  if (pathname === '/admin/services') {
-    page = <ServicesPage services={services} setServices={setServices} />
-  } else if (pathname === '/admin/pricing') {
-    page = <PricingPage services={services} setServices={setServices} />
-  } else if (pathname === '/admin/wizard') {
-    page = <WizardBuilderPage questions={questions} setQuestions={setQuestions} services={services} />
-  } else if (pathname === '/admin/content') {
-    page = <ContentPage articles={articles} setArticles={setArticles} />
-  } else if (pathname === '/admin/roles') {
-    page = <RolesPage roles={roles} setRoles={setRoles} />
-  } else if (pathname === '/admin/settings') {
+  if (!canAccessRequested) {
+    page = (
+      <div className="auth-denied">
+        <span>
+          <ShieldAlert size={28} />
+        </span>
+        <h1>به این بخش دسترسی ندارید</h1>
+        <p>
+          نقش فعلی شما مجوز مشاهده این صفحه را ندارد. از منوی کناری فقط بخش‌هایی نمایش داده می‌شوند که برای نقش شما فعال
+          شده‌اند.
+        </p>
+        <div className="auth-denied-actions">
+          <a className="button button-primary" href={homePath}>
+            بازگشت به بخش مجاز
+          </a>
+          <a className="button button-outline" href="/">
+            مشاهده وب‌سایت
+          </a>
+        </div>
+      </div>
+    )
+  } else if (requestedItem.href === '/admin/services') {
+    page = <ServicesPage />
+  } else if (requestedItem.href === '/admin/pricing') {
+    page = <PricingPage />
+  } else if (requestedItem.href === '/admin/wizard') {
+    page = <WizardBuilderPage />
+  } else if (requestedItem.href === '/admin/content') {
+    page = <ContentPage />
+  } else if (requestedItem.href === '/admin/roles') {
+    page = <RolesPage />
+  } else if (requestedItem.href === '/admin/users') {
+    page = <UsersPage />
+  } else if (requestedItem.href === '/admin/settings') {
     page = <SettingsPage />
-  } else if (ordersQuery.isLoading) {
+  } else if (needsOrders && ordersQuery.isLoading) {
     page = (
       <section className="portal-card admin-card">
         <div className="portal-loading-row">
@@ -153,7 +183,7 @@ export default function AdminPortal({
         </div>
       </section>
     )
-  } else if (ordersQuery.isError) {
+  } else if (needsOrders && ordersQuery.isError) {
     page = (
       <section className="portal-card admin-card">
         <div className="admin-empty">
@@ -168,9 +198,9 @@ export default function AdminPortal({
         </div>
       </section>
     )
-  } else if (pathname === '/admin/customers') {
+  } else if (requestedItem.href === '/admin/customers') {
     page = <CustomersPage orders={orders} />
-  } else if (pathname === '/admin/orders') {
+  } else if (requestedItem.href === '/admin/orders') {
     page = (
       <OrdersPage
         orders={orders}
@@ -181,7 +211,7 @@ export default function AdminPortal({
         pendingPaymentId={pendingPaymentId}
       />
     )
-  } else if (pathname === '/admin/projects') {
+  } else if (requestedItem.href === '/admin/projects') {
     page = <ProjectsPage orders={orders} onProgress={changeProgress} busyOrderId={busyOrderId} />
   } else {
     page = <Dashboard orders={orders} />
@@ -191,7 +221,7 @@ export default function AdminPortal({
     <section className="portal-section admin-section">
       <div className="container admin-container">
         <div className="admin-topbar">
-          <a className="admin-brand" href="/admin">
+          <a className="admin-brand" href={homePath}>
             <span className="brand-mark">
               <span />
             </span>
@@ -254,9 +284,9 @@ export default function AdminPortal({
               <span className="admin-online-dot" />
             </div>
             <nav className="portal-nav admin-nav" aria-label="منوی مدیریت">
-              {navigation.map((item) => {
+              {allowedNavigation.map((item) => {
                 const Icon = item.icon
-                const active = item.href === pathname
+                const active = item.href === (activeItem?.href ?? requestedItem.href)
                 return (
                   <a href={item.href} className={active ? 'active' : ''} key={item.href}>
                     <Icon size={17} />
@@ -270,7 +300,11 @@ export default function AdminPortal({
               <ArrowUpLeft size={15} /> بازگشت به وب‌سایت
             </a>
           </aside>
-          <main id="main-content" className="portal-content admin-content" aria-label={activeItem.label}>
+          <main
+            id="main-content"
+            className="portal-content admin-content"
+            aria-label={activeItem?.label ?? 'پنل مدیریت'}
+          >
             {actionError && (
               <div className="portal-error-banner" role="alert">
                 <AlertCircle size={18} />

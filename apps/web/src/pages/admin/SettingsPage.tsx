@@ -1,20 +1,19 @@
 import { useState } from 'react'
 import { Check, Settings, ShieldCheck, X } from 'lucide-react'
-import { clearDemoData } from '../../data/storageKeys'
+import { clearLocalBrowserData } from '../../data/storageKeys'
 import { PageHeading } from './AdminUi'
 
 export default function SettingsPage() {
-  const [showNotice, setShowNotice] = useState(true)
   const [cleared, setCleared] = useState(() => new URLSearchParams(window.location.search).get('cleared') === '1')
 
-  const clearDemo = () => {
+  const clearBrowserData = () => {
     if (
       !window.confirm(
-        'داده‌های نمایشی پرسش‌ها، تعرفه‌ها، محتوا، نقش‌ها، اعلان‌های خوانده‌شده و کلیدهای قدیمی مرورگر پاک شوند؟ سفارش‌ها و برآوردهای واقعی روی سرور باقی می‌مانند و تنظیم تم حفظ می‌شود.',
+        'داده‌های محلی مرورگر شامل کلیدهای قدیمی نمایشی و اعلان‌های خوانده‌شده پاک شوند؟ اطلاعات حساب، سفارش‌ها و تنظیمات سرور باقی می‌مانند و تنظیم تم حفظ می‌شود.',
       )
     )
       return
-    clearDemoData()
+    clearLocalBrowserData()
     window.location.href = '/admin/settings?cleared=1'
   }
 
@@ -23,30 +22,26 @@ export default function SettingsPage() {
       <PageHeading
         eyebrow="WORKSPACE SETTINGS"
         title="تنظیمات سامانه"
-        description="وضعیت اتصال سرویس‌ها و مدیریت داده‌های نمایشی ذخیره‌شده در این مرورگر."
+        description="وضعیت اتصال سرویس‌ها و پاک‌سازی داده‌های محلی مرورگر."
       />
       {cleared && (
         <div className="admin-note">
           <Check size={18} />
-          <span>داده‌های نمایشی این مرورگر پاک شدند و تنظیمات نمایشی به مقادیر پیش‌فرض بازگشت. تنظیم تم حفظ شد.</span>
-          <button aria-label="بستن پیام پاک‌سازی" onClick={() => setCleared(false)}>
-            <X size={15} />
-          </button>
-        </div>
-      )}
-      {showNotice && (
-        <div className="admin-note">
-          <ShieldCheck size={18} />
           <span>
-            سفارش‌ها، برآوردها، مشتریان، پیام‌ها، فایل‌ها و پرداخت‌ها به API متصل هستند. صفحات خدمات، تعرفه، فرم‌ساز،
-            محتوا و نقش‌ها در این نسخه همچنان داده نمایشی مرورگر را نمایش می‌دهند و مدیریت آن‌ها در فاز بعدی به API متصل
-            می‌شود.
+            داده‌های محلی این مرورگر پاک شدند؛ اطلاعات حساب و سفارش‌ها روی سرور حفظ شده‌اند و تنظیم تم تغییری نکرد.
           </span>
-          <button aria-label="بستن پیام" onClick={() => setShowNotice(false)}>
+          <button type="button" aria-label="بستن پیام پاک‌سازی" onClick={() => setCleared(false)}>
             <X size={15} />
           </button>
         </div>
       )}
+      <div className="admin-note">
+        <ShieldCheck size={18} />
+        <span>
+          کاتالوگ خدمات، تعرفه‌ها، پرسش‌های ویزارد، مقاله‌ها، نقش‌ها و کاربران روی سرور ذخیره می‌شوند و از همین پنل
+          مدیریت قابل ویرایش هستند. مرورگر فقط نشست ورود، تنظیم تم و وضعیت خوانده‌شدن اعلان‌ها را نگه می‌دارد.
+        </span>
+      </div>
       <section className="portal-card admin-card">
         <div className="portal-card-heading">
           <div>
@@ -61,6 +56,10 @@ export default function SettingsPage() {
             <strong>PostgreSQL / Redis روی API</strong>
           </div>
           <div>
+            <span>کاتالوگ، تعرفه، ویزارد، محتوا و نقش‌ها</span>
+            <strong>PostgreSQL روی API</strong>
+          </div>
+          <div>
             <span>وضعیت بک‌اند</span>
             <strong>متصل</strong>
           </div>
@@ -69,25 +68,33 @@ export default function SettingsPage() {
             <strong>فعال (کد یک‌بارمصرف پیامکی)</strong>
           </div>
           <div>
+            <span>کنترل دسترسی</span>
+            <strong>RBAC سمت سرور فعال</strong>
+          </div>
+          <div>
             <span>پرداخت بانکی</span>
             <strong className="admin-warning">نیازمند پیکربندی درگاه؛ پرداخت دستی فعال</strong>
           </div>
           <div>
-            <span>داده‌های نمایشی مدیریتی</span>
-            <strong>خدمات، تعرفه، فرم‌ساز، محتوا و نقش‌ها در مرورگر</strong>
+            <span>ذخیره‌سازی فایل</span>
+            <strong>نیازمند پیکربندی S3 / MinIO در محیط</strong>
+          </div>
+          <div>
+            <span>اعلان‌های خوانده‌شده</span>
+            <strong>محلی در این مرورگر</strong>
           </div>
         </div>
       </section>
       <section className="portal-card admin-danger-card">
         <div>
-          <h3>پاک‌سازی داده‌های دمو</h3>
+          <h3>پاک‌سازی داده‌های محلی مرورگر</h3>
           <p>
-            داده‌های نمایشی خدمات، پرسش‌ها، محتوا، نقش‌ها، اعلان‌های خوانده‌شده و کلیدهای قدیمی مرورگر حذف می‌شوند.
-            سفارش‌ها، برآوردها و حساب‌های واقعی روی سرور باقی می‌مانند. تنظیم تم حفظ می‌شود و این کار قابل بازگشت نیست.
+            کلیدهای قدیمی داده نمایشی مرورگر و اعلان‌های خوانده‌شده حذف می‌شوند. اطلاعات حساب، سفارش‌ها، کاتالوگ و
+            تنظیمات ذخیره‌شده روی سرور باقی می‌مانند. تنظیم تم حفظ می‌شود و این کار قابل بازگشت نیست.
           </p>
         </div>
-        <button className="button admin-danger-button" onClick={clearDemo}>
-          پاک‌سازی داده‌ها
+        <button type="button" className="button admin-danger-button" onClick={clearBrowserData}>
+          پاک‌سازی داده‌های مرورگر
         </button>
       </section>
     </>
