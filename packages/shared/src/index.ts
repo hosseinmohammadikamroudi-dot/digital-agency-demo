@@ -1,4 +1,5 @@
 export * from './constants'
+export * from './content'
 export * from './phone'
 export * from './pricing'
 export * from './schemas'

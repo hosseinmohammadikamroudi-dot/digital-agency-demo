@@ -11,8 +11,10 @@ import {
   ORDER_STATUSES,
   PAYMENT_PROVIDERS,
   PAYMENT_STATUSES,
+  PERMISSIONS,
   URGENCIES,
 } from './constants'
+import type { Permission } from './constants'
 import { normalizeIranianMobile } from './phone'
 import {
   DEFAULT_PLAN,
@@ -167,6 +169,167 @@ export const planSchema = z.object({
 export const servicesResponseSchema = z.object({ items: z.array(serviceSchema) })
 export const questionsResponseSchema = z.object({ items: z.array(questionSchema) })
 export const plansResponseSchema = z.object({ items: z.array(planSchema) })
+export const catalogResponseSchema = z.object({
+  services: z.array(serviceSchema),
+  questions: z.array(questionSchema),
+  plans: z.array(planSchema),
+})
+export const serviceResponseSchema = z.object({ service: serviceSchema })
+export const questionResponseSchema = z.object({ question: questionSchema })
+export const planResponseSchema = z.object({ plan: planSchema })
+export const deleteResponseSchema = z.object({ ok: z.literal(true) })
+
+export const serviceUpdateSchema = z
+  .object({
+    label: z.string().trim().min(1).max(160).optional(),
+    shortLabel: z.string().trim().min(1).max(100).optional(),
+    category: z.string().trim().min(1).max(120).optional(),
+    description: z.string().trim().max(1000).optional(),
+    billing: serviceBillingSchema.optional(),
+    active: z.boolean().optional(),
+    sortOrder: z.number().int().min(0).max(1000).optional(),
+  })
+  .refine((value) => Object.values(value).some((item) => item !== undefined), {
+    message: 'حداقل یک فیلد باید تغییر کند',
+  })
+
+export const servicePricingUpdateSchema = z.object({
+  basePrice: z.number().int().min(0).max(1_000_000_000_000),
+})
+
+export const planUpdateSchema = z
+  .object({
+    name: z.string().trim().min(1).max(80).optional(),
+    english: z.string().trim().min(1).max(80).optional(),
+    description: z.string().trim().max(500).optional(),
+    multiplier: z.number().min(0.1).max(5).optional(),
+    featured: z.boolean().optional(),
+    bestFor: z.string().trim().max(200).optional(),
+    features: z.array(z.string().trim().min(1).max(160)).max(20).optional(),
+    active: z.boolean().optional(),
+    sortOrder: z.number().int().min(0).max(1000).optional(),
+  })
+  .refine((value) => Object.values(value).some((item) => item !== undefined), {
+    message: 'حداقل یک فیلد باید تغییر کند',
+  })
+
+const questionOptionsSchema = z.array(z.string().trim().min(1).max(120)).max(30)
+
+export const questionCreateSchema = z.object({
+  serviceId: serviceIdSchema,
+  label: z.string().trim().min(1).max(200),
+  type: questionTypeSchema,
+  options: questionOptionsSchema.default([]),
+  min: z.number().int().min(0).max(1_000_000).nullable().optional(),
+  max: z.number().int().min(0).max(1_000_000).nullable().optional(),
+  defaultValue: answerValueSchema.nullable().optional(),
+  priceImpact: z.number().int().min(0).max(1_000_000_000).nullable().optional(),
+  required: z.boolean().default(false),
+  active: z.boolean().default(true),
+  sortOrder: z.number().int().min(0).max(1000).optional(),
+})
+
+export const questionUpdateSchema = z
+  .object({
+    label: z.string().trim().min(1).max(200).optional(),
+    type: questionTypeSchema.optional(),
+    options: questionOptionsSchema.optional(),
+    min: z.number().int().min(0).max(1_000_000).nullable().optional(),
+    max: z.number().int().min(0).max(1_000_000).nullable().optional(),
+    defaultValue: answerValueSchema.nullable().optional(),
+    priceImpact: z.number().int().min(0).max(1_000_000_000).nullable().optional(),
+    required: z.boolean().optional(),
+    active: z.boolean().optional(),
+    sortOrder: z.number().int().min(0).max(1000).optional(),
+  })
+  .refine((value) => Object.values(value).some((item) => item !== undefined), {
+    message: 'حداقل یک فیلد باید تغییر کند',
+  })
+
+export const permissionSchema = z.enum(PERMISSIONS as unknown as [Permission, ...Permission[]])
+
+export const roleSchema = z.object({
+  id: z.string(),
+  label: z.string(),
+  description: z.string(),
+  permissions: z.array(permissionSchema),
+  userCount: z.number().int(),
+  system: z.boolean(),
+})
+
+export const rolesResponseSchema = z.object({ items: z.array(roleSchema) })
+export const roleResponseSchema = z.object({ role: roleSchema })
+
+export const roleCreateSchema = z.object({
+  id: z
+    .string()
+    .trim()
+    .regex(
+      /^[a-z][a-z0-9-]{1,39}$/,
+      'شناسه نقش باید با حرف کوچک انگلیسی شروع شود و شامل حروف کوچک، عدد یا خط تیره باشد',
+    ),
+  label: z.string().trim().min(1).max(80),
+  description: z.string().trim().max(300).default(''),
+  permissions: z.array(permissionSchema).max(PERMISSIONS.length).default([]),
+})
+
+export const roleUpdateSchema = z
+  .object({
+    label: z.string().trim().min(1).max(80).optional(),
+    description: z.string().trim().max(300).optional(),
+    permissions: z.array(permissionSchema).max(PERMISSIONS.length).optional(),
+  })
+  .refine((value) => Object.values(value).some((item) => item !== undefined), {
+    message: 'حداقل یک فیلد باید تغییر کند',
+  })
+
+export const adminUserSchema = z.object({
+  id: z.string(),
+  phone: z.string(),
+  fullName: z.string().nullable(),
+  email: z.string().nullable(),
+  roleId: z.string(),
+  roleLabel: z.string(),
+  permissions: z.array(permissionSchema),
+  isActive: z.boolean(),
+  createdAt: z.string(),
+  lastLoginAt: z.string().nullable(),
+})
+
+const optionalBooleanQuerySchema = z.preprocess((value) => {
+  if (value === undefined || value === '') return undefined
+  if (typeof value === 'boolean') return value
+  if (value === 'true' || value === '1') return true
+  if (value === 'false' || value === '0') return false
+  return value
+}, z.boolean().optional())
+
+export const adminUsersQuerySchema = z.object({
+  query: z.string().trim().max(100).optional(),
+  role: z.string().trim().max(40).optional(),
+  active: optionalBooleanQuerySchema,
+  page: z.coerce.number().int().min(1).default(1),
+  pageSize: z.coerce.number().int().min(1).max(50).default(20),
+})
+
+export const adminUsersResponseSchema = z.object({
+  items: z.array(adminUserSchema),
+  total: z.number().int(),
+  page: z.number().int(),
+  pageSize: z.number().int(),
+})
+
+export const adminUserResponseSchema = z.object({ user: adminUserSchema })
+
+export const adminUserUpdateSchema = z
+  .object({
+    roleId: z.string().trim().min(1).max(40).optional(),
+    isActive: z.boolean().optional(),
+    fullName: z.string().trim().max(120).nullable().optional(),
+  })
+  .refine((value) => Object.values(value).some((item) => item !== undefined), {
+    message: 'حداقل یک فیلد باید تغییر کند',
+  })
 
 export const catalogQuestionsQuerySchema = z.object({
   service: serviceIdSchema.optional(),
@@ -206,6 +369,63 @@ export const paymentStatusSchema = z.enum(PAYMENT_STATUSES)
 export const invoiceStatusSchema = z.enum(INVOICE_STATUSES)
 export const contractStatusSchema = z.enum(CONTRACT_STATUSES)
 export const articleStatusSchema = z.enum(ARTICLE_STATUSES)
+
+export const articleSectionSchema = z.object({
+  heading: z.string().trim().min(1).max(200),
+  body: z.string().trim().min(1).max(10_000),
+})
+
+export const articleSchema = z.object({
+  id: z.string(),
+  slug: z.string(),
+  title: z.string(),
+  category: z.string(),
+  status: articleStatusSchema,
+  excerpt: z.string().nullable(),
+  readingTime: z.string().nullable(),
+  body: z.array(articleSectionSchema),
+  views: z.number().int(),
+  publishedAt: z.string().nullable(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+})
+
+export const articlesResponseSchema = z.object({ items: z.array(articleSchema) })
+export const articleResponseSchema = z.object({ article: articleSchema })
+
+export const articlesQuerySchema = z.object({
+  category: z.string().trim().max(100).optional(),
+})
+
+const articleSlugSchema = z
+  .string()
+  .trim()
+  .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, 'نامک باید فقط شامل حروف کوچک انگلیسی، عدد و خط تیره باشد')
+  .max(120)
+
+export const articleCreateSchema = z.object({
+  title: z.string().trim().min(1).max(200),
+  slug: articleSlugSchema.optional(),
+  category: z.string().trim().min(1).max(100),
+  status: articleStatusSchema.default('draft'),
+  excerpt: z.string().trim().max(500).nullable().optional(),
+  readingTime: z.string().trim().max(40).nullable().optional(),
+  body: z.array(articleSectionSchema).max(30).default([]),
+})
+
+export const articleUpdateSchema = z
+  .object({
+    title: z.string().trim().min(1).max(200).optional(),
+    slug: articleSlugSchema.optional(),
+    category: z.string().trim().min(1).max(100).optional(),
+    status: articleStatusSchema.optional(),
+    excerpt: z.string().trim().max(500).nullable().optional(),
+    readingTime: z.string().trim().max(40).nullable().optional(),
+    body: z.array(articleSectionSchema).max(30).optional(),
+  })
+  .refine((value) => Object.values(value).some((item) => item !== undefined), {
+    message: 'حداقل یک فیلد باید تغییر کند',
+  })
 
 export const EMPTY_BUSINESS = {
   name: '',
@@ -485,6 +705,22 @@ export type User = z.infer<typeof userSchema>
 export type Service = z.infer<typeof serviceSchema>
 export type Question = z.infer<typeof questionSchema>
 export type Plan = z.infer<typeof planSchema>
+export type Catalog = z.infer<typeof catalogResponseSchema>
+export type ServiceUpdateInput = z.infer<typeof serviceUpdateSchema>
+export type ServicePricingUpdateInput = z.infer<typeof servicePricingUpdateSchema>
+export type PlanUpdateInput = z.infer<typeof planUpdateSchema>
+export type QuestionCreateInput = z.infer<typeof questionCreateSchema>
+export type QuestionUpdateInput = z.infer<typeof questionUpdateSchema>
+export type Article = z.infer<typeof articleSchema>
+export type ArticleSection = z.infer<typeof articleSectionSchema>
+export type ArticleCreateInput = z.infer<typeof articleCreateSchema>
+export type ArticleUpdateInput = z.infer<typeof articleUpdateSchema>
+export type Role = z.infer<typeof roleSchema>
+export type RoleCreateInput = z.infer<typeof roleCreateSchema>
+export type RoleUpdateInput = z.infer<typeof roleUpdateSchema>
+export type AdminUser = z.infer<typeof adminUserSchema>
+export type AdminUserUpdateInput = z.infer<typeof adminUserUpdateSchema>
+export type AdminUsersQuery = z.infer<typeof adminUsersQuerySchema>
 export type QuoteResponse = z.infer<typeof quoteResponseSchema>
 export type OtpRequestResponse = z.infer<typeof otpRequestResponseSchema>
 export type OtpVerifyResponse = z.infer<typeof otpVerifyResponseSchema>

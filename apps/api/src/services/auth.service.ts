@@ -27,6 +27,7 @@ type StoredOtp = {
 }
 
 async function loadPermissions(deps: AppDeps, roleId: string): Promise<string[]> {
+  if (roleId === 'super-admin') return [...PERMISSIONS]
   const rows = await deps.db
     .select({ permission: rolePermissions.permission })
     .from(rolePermissions)

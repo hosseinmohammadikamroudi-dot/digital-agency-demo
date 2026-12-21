@@ -21,6 +21,11 @@ import { createRedisKeys } from './lib/redis-keys'
 import { createPaymentGateways, type PaymentGatewayMap } from './providers/payment'
 import { createSmsProvider, type SmsProvider } from './providers/sms'
 import { createStorageProvider, type StorageProvider } from './providers/storage'
+import { registerAdminArticleRoutes } from './routes/adminArticles'
+import { registerAdminCatalogRoutes } from './routes/adminCatalog'
+import { registerAdminRoleRoutes } from './routes/adminRoles'
+import { registerAdminUserRoutes } from './routes/adminUsers'
+import { registerArticleRoutes } from './routes/articles'
 import { registerAuthRoutes } from './routes/auth'
 import { registerCatalogRoutes } from './routes/catalog'
 import { registerEstimateRoutes } from './routes/estimates'
@@ -239,6 +244,8 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
         { name: 'Orders', description: 'سفارش‌ها، گفت‌وگو و فایل‌ها' },
         { name: 'Payments', description: 'پرداخت آنلاین و بازگشت از درگاه' },
         { name: 'Uploads', description: 'آپلود مستقیم فایل' },
+        { name: 'Articles', description: 'مقالات منتشرشده وبلاگ' },
+        { name: 'Admin', description: 'مدیریت کاتالوگ، محتوا، نقش‌ها و کاربران' },
       ],
     },
     transform: jsonSchemaTransform,
@@ -269,6 +276,18 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     }
   })
 
+  app.decorate('requireAnyPermission', (...permissions: Permission[]) => {
+    return async (request: FastifyRequest) => {
+      const header = request.headers.authorization
+      const token = header?.startsWith('Bearer ') ? header.slice(7).trim() : undefined
+      const auth = await authenticate(deps, token)
+      request.auth = auth
+      if (!permissions.some((permission) => hasPermission(auth, permission))) {
+        throw new ForbiddenError()
+      }
+    }
+  })
+
   registerHealthRoutes(app)
 
   await app.register(
@@ -280,6 +299,20 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       await api.register(async (orderApp) => registerOrderRoutes(orderApp), { prefix: '/orders' })
       await api.register(async (paymentApp) => registerPaymentRoutes(paymentApp), { prefix: '/payments' })
       await api.register(async (uploadApp) => registerUploadRoutes(uploadApp), { prefix: '/uploads' })
+      await api.register(async (articleApp) => registerArticleRoutes(articleApp), { prefix: '/articles' })
+      await api.register(
+        async (adminApp) => {
+          await adminApp.register(async (catalogApp) => registerAdminCatalogRoutes(catalogApp), {
+            prefix: '/catalog',
+          })
+          await adminApp.register(async (articleApp) => registerAdminArticleRoutes(articleApp), {
+            prefix: '/articles',
+          })
+          await adminApp.register(async (roleApp) => registerAdminRoleRoutes(roleApp), { prefix: '/roles' })
+          await adminApp.register(async (userApp) => registerAdminUserRoutes(userApp), { prefix: '/users' })
+        },
+        { prefix: '/admin' },
+      )
     },
     { prefix: config.API_PREFIX },
   )

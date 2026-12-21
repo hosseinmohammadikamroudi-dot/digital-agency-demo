@@ -1,5 +1,5 @@
-import { eq } from 'drizzle-orm'
 import {
+  DEFAULT_ARTICLES,
   DEFAULT_QUESTIONS,
   DEFAULT_SERVICES,
   PLAN_CATALOG,
@@ -7,7 +7,7 @@ import {
   normalizeIranianMobile,
 } from '@agency/shared'
 import type { Database } from './client'
-import { plans, rolePermissions, roles, serviceQuestions, services, users } from './schema'
+import { articles, plans, rolePermissions, roles, serviceQuestions, services, users } from './schema'
 
 export type SeedOptions = {
   adminPhone?: string
@@ -19,6 +19,7 @@ export type SeedSummary = {
   servicesInserted: number
   questionsInserted: number
   plansInserted: number
+  articlesInserted: number
   adminPhone: string | null
 }
 
@@ -26,16 +27,21 @@ export async function seedDatabase(db: Database, options: SeedOptions = {}): Pro
   const now = new Date()
   let permissionCount = 0
 
-  for (const role of ROLE_DEFINITIONS) {
-    await db
-      .insert(roles)
-      .values({ id: role.id, label: role.label, description: role.description })
-      .onConflictDoUpdate({
-        target: roles.id,
-        set: { label: role.label, description: role.description, updatedAt: now },
-      })
+  const insertedRoles = await db
+    .insert(roles)
+    .values(
+      ROLE_DEFINITIONS.map((role) => ({
+        id: role.id,
+        label: role.label,
+        description: role.description,
+      })),
+    )
+    .onConflictDoNothing()
+    .returning({ id: roles.id })
+  const insertedRoleIds = new Set(insertedRoles.map((role) => role.id))
 
-    await db.delete(rolePermissions).where(eq(rolePermissions.roleId, role.id))
+  for (const role of ROLE_DEFINITIONS) {
+    if (!insertedRoleIds.has(role.id)) continue
     if (role.permissions.length > 0) {
       await db.insert(rolePermissions).values(
         role.permissions.map((permission) => ({
@@ -105,6 +111,25 @@ export async function seedDatabase(db: Database, options: SeedOptions = {}): Pro
     .onConflictDoNothing()
     .returning({ slug: plans.slug })
 
+  const insertedArticles = await db
+    .insert(articles)
+    .values(
+      DEFAULT_ARTICLES.map((article) => ({
+        id: article.slug,
+        slug: article.slug,
+        title: article.title,
+        category: article.category,
+        status: 'published' as const,
+        excerpt: article.excerpt,
+        readingTime: article.readingTime,
+        body: [{ heading: 'مقدمه', body: article.intro }, ...article.sections],
+        views: article.views,
+        publishedAt: new Date(article.publishedAt),
+      })),
+    )
+    .onConflictDoNothing()
+    .returning({ id: articles.id })
+
   let adminPhone: string | null = null
   if (options.adminPhone) {
     const normalized = normalizeIranianMobile(options.adminPhone)
@@ -129,6 +154,7 @@ export async function seedDatabase(db: Database, options: SeedOptions = {}): Pro
     servicesInserted: insertedServices.length,
     questionsInserted: insertedQuestions.length,
     plansInserted: insertedPlans.length,
+    articlesInserted: insertedArticles.length,
     adminPhone,
   }
 }

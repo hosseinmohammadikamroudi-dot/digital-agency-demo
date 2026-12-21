@@ -52,9 +52,24 @@ export const PERMISSIONS = [
   'wizard',
   'content',
   'roles',
+  'users',
   'settings',
 ] as const
 export type Permission = (typeof PERMISSIONS)[number]
+
+export const PERMISSION_LABELS: Record<Permission, string> = {
+  dashboard: 'داشبورد',
+  customers: 'مشتریان',
+  orders: 'سفارش‌ها',
+  projects: 'پروژه‌ها',
+  services: 'خدمات',
+  pricing: 'تعرفه‌ها',
+  wizard: 'فرم‌ساز ویزارد',
+  content: 'محتوا',
+  roles: 'نقش‌ها و دسترسی‌ها',
+  users: 'کاربران',
+  settings: 'تنظیمات',
+}
 
 export type RoleDefinition = {
   id: string

@@ -531,6 +531,12 @@ export type Quote = {
   selectedExtras: string[]
 }
 
+export type PlanPricingInput = {
+  slug: PlanSlug
+  name: string
+  multiplier: number
+}
+
 export type QuoteCalculationInput = {
   selected: readonly ServiceId[]
   answers: AnswerMap
@@ -538,6 +544,7 @@ export type QuoteCalculationInput = {
   plan: unknown
   services: readonly ServicePricing[]
   questions?: readonly PricingQuestion[]
+  plans?: readonly PlanPricingInput[]
 }
 
 const defaultQuestionsById = new Map(DEFAULT_QUESTIONS.map((question) => [question.id, question]))
@@ -669,7 +676,19 @@ export function calculateQuote(input: QuoteCalculationInput): Quote {
   const extrasTotal = extras.reduce((sum, item) => sum + item.amount, 0)
 
   const planSlug: PlanSlug = isPlanSlug(input.plan) ? input.plan : DEFAULT_PLAN
-  const planPricing = PLAN_PRICING[planSlug]
+  const planMap = new Map<PlanSlug, PlanPricingInput>()
+  for (const slug of PLAN_SLUGS) {
+    const fallback = PLAN_PRICING[slug]
+    planMap.set(slug, { slug, name: fallback.name, multiplier: fallback.multiplier })
+  }
+  for (const plan of input.plans ?? []) {
+    planMap.set(plan.slug, { slug: plan.slug, name: plan.name, multiplier: plan.multiplier })
+  }
+  const planPricing = planMap.get(planSlug) ?? {
+    slug: DEFAULT_PLAN,
+    name: PLAN_PRICING[DEFAULT_PLAN].name,
+    multiplier: PLAN_PRICING[DEFAULT_PLAN].multiplier,
+  }
   const planAdjustment = Math.round((serviceTotal + extrasTotal) * (planPricing.multiplier - 1))
   const subtotal = serviceTotal + extrasTotal + planAdjustment
   const discountRate = getPackageDiscountRate(selected.length)

@@ -7,6 +7,9 @@ declare module 'fastify' {
     deps: AppDeps
     authenticate: (request: FastifyRequest, reply: FastifyReply) => Promise<void>
     requirePermission: (permission: Permission) => (request: FastifyRequest, reply: FastifyReply) => Promise<void>
+    requireAnyPermission: (
+      ...permissions: Permission[]
+    ) => (request: FastifyRequest, reply: FastifyReply) => Promise<void>
   }
 
   interface FastifyRequest {

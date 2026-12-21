@@ -2,7 +2,7 @@ import { sql } from 'drizzle-orm'
 import type { FastifyInstance } from 'fastify'
 import { buildApp, type BuildAppOptions } from '../app'
 import { loadConfig } from '../config/env'
-import { users } from '../db/schema'
+import { seedDatabase } from '../db/seed'
 import { MockSmsProvider } from '../providers/sms'
 
 export const TEST_ADMIN_PHONE = '09120000000'
@@ -26,15 +26,14 @@ export async function resetTestState(app: FastifyInstance): Promise<void> {
     DELETE FROM estimates;
     DELETE FROM sessions;
     DELETE FROM users;
+    DELETE FROM articles;
+    DELETE FROM service_questions;
+    DELETE FROM services;
+    DELETE FROM plans;
+    DELETE FROM role_permissions;
+    DELETE FROM roles;
   `)
-  const now = new Date()
-  await app.deps.db
-    .insert(users)
-    .values({ phone: TEST_ADMIN_PHONE, fullName: 'مدیر کل', roleId: 'super-admin' })
-    .onConflictDoUpdate({
-      target: users.phone,
-      set: { roleId: 'super-admin', isActive: true, fullName: 'مدیر کل', updatedAt: now },
-    })
+  await seedDatabase(app.deps.db, { adminPhone: TEST_ADMIN_PHONE })
 
   const keys = await app.deps.redis.keys(`${app.deps.config.REDIS_PREFIX}*`)
   if (keys.length > 0) {
