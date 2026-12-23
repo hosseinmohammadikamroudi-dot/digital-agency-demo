@@ -1,13 +1,28 @@
 import type {
+  AdminInvoice,
   AdminUser,
   AdminUserUpdateInput,
   Article,
   ArticleCreateInput,
   ArticleUpdateInput,
+  AssistantChatResponse,
+  AssistantMessage,
   Catalog,
+  ContractCreateInput,
+  ContractDetail,
+  ContractListItem,
+  ContractSignConfirmInput,
+  ContractSignOtpRequestInput,
+  ContractSignOtpResponse,
+  ContractStatus,
+  ContractUpdateInput,
+  ContractVerifyResponse,
   Estimate,
   EstimateInput,
   FileDownloadResponse,
+  InvoiceCreateInput,
+  InvoiceDetail,
+  InvoiceStatus,
   Order,
   OrderCreateInput,
   OrderFile,
@@ -21,6 +36,7 @@ import type {
   PaymentCreateInput,
   PaymentCreateResponse,
   Plan,
+  PlanCreateInput,
   PlanUpdateInput,
   PresignUploadInput,
   PresignUploadResponse,
@@ -33,12 +49,13 @@ import type {
   RoleCreateInput,
   RoleUpdateInput,
   Service,
+  ServiceCreateInput,
   ServicePricingUpdateInput,
   ServiceUpdateInput,
   UpdateProfileInput,
   User,
 } from '@agency/shared'
-import { ApiError, apiRequest } from './client'
+import { ApiError, apiRequest, apiSseRequest } from './client'
 
 export type OrderListResponse<TItem = Order | OrderSummary> = {
   items: TItem[]
@@ -51,6 +68,35 @@ export type OrderListParams = {
   status?: OrderStatus
   page?: number
   pageSize?: number
+}
+
+export type InvoiceListParams = {
+  status?: InvoiceStatus
+  orderId?: string
+  query?: string
+  page?: number
+  pageSize?: number
+}
+
+export type InvoiceListResponse = {
+  items: AdminInvoice[]
+  total: number
+  page: number
+  pageSize: number
+}
+
+export type ContractListParams = {
+  status?: ContractStatus
+  orderId?: string
+  page?: number
+  pageSize?: number
+}
+
+export type ContractListResponse = {
+  items: ContractListItem[]
+  total: number
+  page: number
+  pageSize: number
 }
 
 function buildQuery(params: Record<string, string | number | boolean | undefined>): string {
@@ -109,12 +155,29 @@ export type AdminUsersListResponse = {
 
 export const adminApi = {
   catalog: () => apiRequest<Catalog>('/admin/catalog'),
+  createService: (input: ServiceCreateInput) =>
+    apiRequest<{ service: Service }>('/admin/catalog/services', { method: 'POST', body: input }),
   updateService: (id: string, input: ServiceUpdateInput) =>
-    apiRequest<{ service: Service }>(`/admin/catalog/services/${id}`, { method: 'PATCH', body: input }),
+    apiRequest<{ service: Service }>(`/admin/catalog/services/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: input,
+    }),
   updateServicePricing: (id: string, input: ServicePricingUpdateInput) =>
-    apiRequest<{ service: Service }>(`/admin/catalog/services/${id}/pricing`, { method: 'PATCH', body: input }),
+    apiRequest<{ service: Service }>(`/admin/catalog/services/${encodeURIComponent(id)}/pricing`, {
+      method: 'PATCH',
+      body: input,
+    }),
+  deleteService: (id: string) =>
+    apiRequest<{ ok: true }>(`/admin/catalog/services/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  createPlan: (input: PlanCreateInput) =>
+    apiRequest<{ plan: Plan }>('/admin/catalog/plans', { method: 'POST', body: input }),
   updatePlan: (slug: string, input: PlanUpdateInput) =>
-    apiRequest<{ plan: Plan }>(`/admin/catalog/plans/${slug}`, { method: 'PATCH', body: input }),
+    apiRequest<{ plan: Plan }>(`/admin/catalog/plans/${encodeURIComponent(slug)}`, {
+      method: 'PATCH',
+      body: input,
+    }),
+  deletePlan: (slug: string) =>
+    apiRequest<{ ok: true }>(`/admin/catalog/plans/${encodeURIComponent(slug)}`, { method: 'DELETE' }),
   createQuestion: (input: QuestionCreateInput) =>
     apiRequest<{ question: Question }>('/admin/catalog/questions', { method: 'POST', body: input }),
   updateQuestion: (id: string, input: QuestionUpdateInput) =>
@@ -143,6 +206,29 @@ export const adminApi = {
     apiRequest<AdminUsersListResponse>(`/admin/users${buildQuery({ ...params })}`),
   updateUser: (id: string, input: AdminUserUpdateInput) =>
     apiRequest<{ user: AdminUser }>(`/admin/users/${encodeURIComponent(id)}`, { method: 'PATCH', body: input }),
+  invoices: (params: InvoiceListParams = {}) =>
+    apiRequest<InvoiceListResponse>(`/admin/invoices${buildQuery({ ...params })}`),
+  createInvoice: (input: InvoiceCreateInput) =>
+    apiRequest<{ invoice: InvoiceDetail }>('/admin/invoices', { method: 'POST', body: input }),
+  getInvoice: (id: string) => apiRequest<{ invoice: InvoiceDetail }>(`/admin/invoices/${id}`),
+  downloadInvoice: (id: string) => apiRequest<FileDownloadResponse>(`/admin/invoices/${id}/download`),
+  regenerateInvoice: (id: string) =>
+    apiRequest<{ invoice: InvoiceDetail }>(`/admin/invoices/${id}/regenerate`, { method: 'POST' }),
+  voidInvoice: (id: string) => apiRequest<{ invoice: InvoiceDetail }>(`/admin/invoices/${id}/void`, { method: 'POST' }),
+  contracts: (params: ContractListParams = {}) =>
+    apiRequest<ContractListResponse>(`/admin/contracts${buildQuery({ ...params })}`),
+  createContract: (input: ContractCreateInput) =>
+    apiRequest<{ contract: ContractDetail }>('/admin/contracts', { method: 'POST', body: input }),
+  getContract: (id: string) => apiRequest<{ contract: ContractDetail }>(`/admin/contracts/${id}`),
+  updateContract: (id: string, input: ContractUpdateInput) =>
+    apiRequest<{ contract: ContractDetail }>(`/admin/contracts/${id}`, { method: 'PATCH', body: input }),
+  sendContract: (id: string) =>
+    apiRequest<{ contract: ContractDetail }>(`/admin/contracts/${id}/send`, { method: 'POST' }),
+  cancelContract: (id: string) =>
+    apiRequest<{ contract: ContractDetail }>(`/admin/contracts/${id}/cancel`, { method: 'POST' }),
+  downloadContract: (id: string) => apiRequest<FileDownloadResponse>(`/admin/contracts/${id}/download`),
+  regenerateContract: (id: string) =>
+    apiRequest<{ contract: ContractDetail }>(`/admin/contracts/${id}/regenerate`, { method: 'POST' }),
 }
 
 export const quotesApi = {
@@ -185,6 +271,72 @@ export const ordersApi = {
     apiRequest<PaymentCreateResponse>(`/orders/${orderId}/payments`, { method: 'POST', body: input }),
   confirmPayment: (orderId: string, paymentId: string) =>
     apiRequest<{ order: Order }>(`/orders/${orderId}/payments/${paymentId}/confirm`, { method: 'POST' }),
+}
+
+export const invoicesApi = {
+  list: (params: InvoiceListParams = {}) => apiRequest<InvoiceListResponse>(`/invoices${buildQuery({ ...params })}`),
+  get: (id: string) => apiRequest<{ invoice: InvoiceDetail }>(`/invoices/${id}`),
+  download: (id: string) => apiRequest<FileDownloadResponse>(`/invoices/${id}/download`),
+}
+
+export const contractsApi = {
+  list: (params: ContractListParams = {}) => apiRequest<ContractListResponse>(`/contracts${buildQuery({ ...params })}`),
+  get: (id: string) => apiRequest<{ contract: ContractDetail }>(`/contracts/${id}`),
+  download: (id: string) => apiRequest<FileDownloadResponse>(`/contracts/${id}/download`),
+  requestSignOtp: (id: string, input: ContractSignOtpRequestInput = {}) =>
+    apiRequest<ContractSignOtpResponse>(`/contracts/${id}/sign/otp`, { method: 'POST', body: input }),
+  confirmSign: (id: string, input: ContractSignConfirmInput) =>
+    apiRequest<{ contract: ContractDetail }>(`/contracts/${id}/sign/confirm`, { method: 'POST', body: input }),
+  verify: (hash: string) =>
+    apiRequest<ContractVerifyResponse>(`/contracts/verify/${encodeURIComponent(hash)}`, {
+      skipUnauthorizedHandler: true,
+    }),
+}
+
+export type AssistantStreamHandlers = {
+  onMeta?: (source: 'ai' | 'fallback') => void
+  onDelta?: (delta: string) => void
+  onDone?: (response: AssistantChatResponse) => void
+}
+
+export function streamAssistantChat(
+  messages: AssistantMessage[],
+  handlers: AssistantStreamHandlers,
+  signal?: AbortSignal,
+): Promise<void> {
+  return apiSseRequest('/assistant/chat', {
+    method: 'POST',
+    body: { messages },
+    signal,
+    onEvent: (event, data) => {
+      if (event === 'meta' && data && typeof data === 'object') {
+        const source = (data as { source?: unknown }).source
+        if (source === 'ai' || source === 'fallback') handlers.onMeta?.(source)
+      } else if (event === 'delta' && data && typeof data === 'object') {
+        const delta = (data as { delta?: unknown }).delta
+        if (typeof delta === 'string') handlers.onDelta?.(delta)
+      } else if (event === 'done' && data && typeof data === 'object') {
+        const payload = data as Partial<AssistantChatResponse>
+        if (typeof payload.reply === 'string') {
+          handlers.onDone?.({
+            reply: payload.reply,
+            source: payload.source === 'ai' ? 'ai' : 'fallback',
+            links: Array.isArray(payload.links) ? payload.links : [],
+          })
+        }
+      }
+    },
+  })
+}
+
+export const assistantApi = {
+  chat: (messages: AssistantMessage[], signal?: AbortSignal) =>
+    apiRequest<AssistantChatResponse>('/assistant/chat?stream=false', {
+      method: 'POST',
+      body: { messages },
+      signal,
+      skipUnauthorizedHandler: true,
+    }),
 }
 
 export async function putFileToStorage(uploadUrl: string, headers: Record<string, string>, file: File): Promise<void> {

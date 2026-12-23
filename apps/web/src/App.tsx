@@ -57,6 +57,8 @@ function App() {
       '/admin/customers': 'مدیریت مشتریان | استودیو دیجیتال',
       '/admin/orders': 'مدیریت سفارش‌ها | استودیو دیجیتال',
       '/admin/projects': 'مدیریت پروژه‌ها | استودیو دیجیتال',
+      '/admin/contracts': 'مدیریت قراردادها | استودیو دیجیتال',
+      '/admin/invoices': 'مدیریت فاکتورها | استودیو دیجیتال',
       '/admin/services': 'مدیریت خدمات | استودیو دیجیتال',
       '/admin/pricing': 'مدیریت تعرفه‌ها | استودیو دیجیتال',
       '/admin/wizard': 'فرم‌ساز ویزارد | استودیو دیجیتال',
@@ -75,9 +77,11 @@ function App() {
             ? 'جزئیات نمونه‌کار | استودیو دیجیتال'
             : pathname.startsWith('/blog/')
               ? 'مقاله آموزشی | استودیو دیجیتال'
-              : pathname.startsWith('/admin')
-                ? 'پنل مدیریت | استودیو دیجیتال'
-                : 'صفحه پیدا نشد | استودیو دیجیتال')
+              : pathname.startsWith('/contracts/verify/')
+                ? 'اعتبارسنجی قرارداد | استودیو دیجیتال'
+                : pathname.startsWith('/admin')
+                  ? 'پنل مدیریت | استودیو دیجیتال'
+                  : 'صفحه پیدا نشد | استودیو دیجیتال')
     const description = document.querySelector<HTMLMetaElement>('meta[name="description"]')
     if (description)
       description.content =

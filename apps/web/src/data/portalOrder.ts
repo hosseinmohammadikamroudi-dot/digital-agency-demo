@@ -1,8 +1,6 @@
 import {
   DEFAULT_SERVICES,
   ORDER_STATUS_LABELS,
-  getDefaultServiceById,
-  isServiceId,
   type AnswerMap,
   type BusinessInfo,
   type Contract,
@@ -107,9 +105,10 @@ export function paymentStatusClass(status: PaymentStatus): string {
 export function toPortalOrder(order: Order, services: readonly Service[] = []): PortalOrder {
   const serviceCatalog = services.length ? services : DEFAULT_SERVICES
   const serviceLabels = order.services.map((serviceId) => {
-    const configured = serviceCatalog.find((service) => service.id === serviceId)
-    if (configured) return configured.label
-    return isServiceId(serviceId) ? getDefaultServiceById(serviceId).label : serviceId
+    const configured =
+      serviceCatalog.find((service) => service.id === serviceId) ??
+      DEFAULT_SERVICES.find((service) => service.id === serviceId)
+    return configured?.label ?? serviceId
   })
 
   const answers: AnswerMap = {}

@@ -18,18 +18,25 @@ import { createDatabase, type Database } from './db/client'
 import { AppError, ForbiddenError, TooManyRequestsError } from './lib/errors'
 import { API_VERSION } from './lib/http'
 import { createRedisKeys } from './lib/redis-keys'
+import { createAiProvider, type AiProvider } from './providers/ai'
 import { createPaymentGateways, type PaymentGatewayMap } from './providers/payment'
+import { createPdfRenderer, type PdfRenderer } from './providers/pdf'
 import { createSmsProvider, type SmsProvider } from './providers/sms'
 import { createStorageProvider, type StorageProvider } from './providers/storage'
 import { registerAdminArticleRoutes } from './routes/adminArticles'
 import { registerAdminCatalogRoutes } from './routes/adminCatalog'
+import { registerAdminContractRoutes } from './routes/adminContracts'
+import { registerAdminInvoiceRoutes } from './routes/adminInvoices'
 import { registerAdminRoleRoutes } from './routes/adminRoles'
 import { registerAdminUserRoutes } from './routes/adminUsers'
 import { registerArticleRoutes } from './routes/articles'
+import { registerAssistantRoutes } from './routes/assistant'
 import { registerAuthRoutes } from './routes/auth'
 import { registerCatalogRoutes } from './routes/catalog'
+import { registerContractRoutes } from './routes/contracts'
 import { registerEstimateRoutes } from './routes/estimates'
 import { registerHealthRoutes } from './routes/health'
+import { registerInvoiceRoutes } from './routes/invoices'
 import { registerOrderRoutes } from './routes/orders'
 import { registerPaymentRoutes } from './routes/payments'
 import { registerQuoteRoutes } from './routes/quotes'
@@ -44,6 +51,8 @@ export type BuildAppOptions = {
   redis?: Redis
   sms?: SmsProvider
   storage?: StorageProvider
+  pdfRenderer?: PdfRenderer
+  aiProvider?: AiProvider
   paymentGateways?: PaymentGatewayMap
   logger?: boolean | FastifyServerOptions['logger']
 }
@@ -97,6 +106,8 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     keys,
     sms: options.sms ?? createSmsProvider(config),
     storage: options.storage ?? createStorageProvider(config),
+    pdfRenderer: options.pdfRenderer ?? createPdfRenderer(config),
+    aiProvider: options.aiProvider ?? createAiProvider(config),
     paymentGateways: options.paymentGateways ?? createPaymentGateways(config),
   }
 
@@ -243,6 +254,9 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
         { name: 'Estimates', description: 'برآوردهای ذخیره‌شده مشتری' },
         { name: 'Orders', description: 'سفارش‌ها، گفت‌وگو و فایل‌ها' },
         { name: 'Payments', description: 'پرداخت آنلاین و بازگشت از درگاه' },
+        { name: 'Invoices', description: 'فاکتورهای داخلی، مالیات و دریافت PDF' },
+        { name: 'Contracts', description: 'قراردادها، امضای الکترونیکی ساده و اعتبارسنجی' },
+        { name: 'Assistant', description: 'دستیار هوشمند با جریان پاسخ SSE و جایگزین قاعده‌محور' },
         { name: 'Uploads', description: 'آپلود مستقیم فایل' },
         { name: 'Articles', description: 'مقالات منتشرشده وبلاگ' },
         { name: 'Admin', description: 'مدیریت کاتالوگ، محتوا، نقش‌ها و کاربران' },
@@ -298,8 +312,11 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       await api.register(async (estimateApp) => registerEstimateRoutes(estimateApp), { prefix: '/estimates' })
       await api.register(async (orderApp) => registerOrderRoutes(orderApp), { prefix: '/orders' })
       await api.register(async (paymentApp) => registerPaymentRoutes(paymentApp), { prefix: '/payments' })
+      await api.register(async (invoiceApp) => registerInvoiceRoutes(invoiceApp), { prefix: '/invoices' })
+      await api.register(async (contractApp) => registerContractRoutes(contractApp), { prefix: '/contracts' })
       await api.register(async (uploadApp) => registerUploadRoutes(uploadApp), { prefix: '/uploads' })
       await api.register(async (articleApp) => registerArticleRoutes(articleApp), { prefix: '/articles' })
+      await api.register(async (assistantApp) => registerAssistantRoutes(assistantApp), { prefix: '/assistant' })
       await api.register(
         async (adminApp) => {
           await adminApp.register(async (catalogApp) => registerAdminCatalogRoutes(catalogApp), {
@@ -307,6 +324,12 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
           })
           await adminApp.register(async (articleApp) => registerAdminArticleRoutes(articleApp), {
             prefix: '/articles',
+          })
+          await adminApp.register(async (invoiceApp) => registerAdminInvoiceRoutes(invoiceApp), {
+            prefix: '/invoices',
+          })
+          await adminApp.register(async (contractApp) => registerAdminContractRoutes(contractApp), {
+            prefix: '/contracts',
           })
           await adminApp.register(async (roleApp) => registerAdminRoleRoutes(roleApp), { prefix: '/roles' })
           await adminApp.register(async (userApp) => registerAdminUserRoutes(userApp), { prefix: '/users' })

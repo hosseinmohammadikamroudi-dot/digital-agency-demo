@@ -1,6 +1,7 @@
 import AboutPage from './marketing/AboutPage'
 import { ArticleDetail, BlogIndex } from './marketing/BlogPages'
 import ContactPage from './marketing/ContactPage'
+import ContractVerifyPage from './marketing/ContractVerifyPage'
 import FaqPage from './marketing/FaqPage'
 import { EstimatePage, PricingPage } from './marketing/PricingPage'
 import { PortfolioIndex, ProjectDetail } from './marketing/PortfolioPages'
@@ -22,5 +23,8 @@ export default function MarketingPages({ pathname }: { pathname: string }) {
   if (pathname === '/about') return <AboutPage />
   if (pathname === '/faq') return <FaqPage />
   if (pathname === '/contact') return <ContactPage />
+  if (segments[0] === 'contracts' && segments[1] === 'verify' && segments[2]) {
+    return <ContractVerifyPage hash={decodeURIComponent(segments[2])} />
+  }
   return <NotFoundPage />
 }

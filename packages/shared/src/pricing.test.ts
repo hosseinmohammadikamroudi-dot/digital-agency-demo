@@ -71,7 +71,7 @@ describe('pricing catalog', () => {
         active: true,
         required: false,
       },
-      { id: 'bad-service', serviceId: 'nope', label: 'نامعتبر', type: 'text', options: [] },
+      { id: 'bad-service', serviceId: 'Not A Service', label: 'نامعتبر', type: 'text', options: [] },
       { id: 'bad-type', serviceId: 'seo', label: 'نامعتبر', type: 'date', options: [] },
     ])
     expect(questions).toHaveLength(DEFAULT_QUESTIONS.length + 1)

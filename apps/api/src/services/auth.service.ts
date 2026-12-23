@@ -41,6 +41,11 @@ function toUserDto(row: UserRow, permissions: string[]): UserDto {
     phone: row.phone,
     fullName: row.fullName,
     email: row.email,
+    companyName: row.companyName,
+    nationalId: row.nationalId,
+    economicCode: row.economicCode,
+    billingAddress: row.billingAddress,
+    billingPostalCode: row.billingPostalCode,
     roleId: row.roleId,
     permissions,
     createdAt: row.createdAt.toISOString(),
@@ -233,24 +238,63 @@ export async function logout(deps: AppDeps, auth: AuthContext): Promise<void> {
 }
 
 export function getUser(auth: AuthContext): UserDto {
-  const { id, phone, fullName, email, roleId, permissions, createdAt, lastLoginAt } = auth.user
-  return { id, phone, fullName, email, roleId, permissions, createdAt, lastLoginAt }
+  const {
+    id,
+    phone,
+    fullName,
+    email,
+    companyName,
+    nationalId,
+    economicCode,
+    billingAddress,
+    billingPostalCode,
+    roleId,
+    permissions,
+    createdAt,
+    lastLoginAt,
+  } = auth.user
+  return {
+    id,
+    phone,
+    fullName,
+    email,
+    companyName,
+    nationalId,
+    economicCode,
+    billingAddress,
+    billingPostalCode,
+    roleId,
+    permissions,
+    createdAt,
+    lastLoginAt,
+  }
 }
 
-export async function updateProfile(
-  deps: AppDeps,
-  auth: AuthContext,
-  input: { fullName?: string | null; email?: string | null },
-): Promise<UserDto> {
+type ProfileInput = {
+  fullName?: string | null
+  email?: string | null
+  companyName?: string | null
+  nationalId?: string | null
+  economicCode?: string | null
+  billingAddress?: string | null
+  billingPostalCode?: string | null
+}
+
+function normalizeOptionalText(value: string | null | undefined): string | null {
+  if (value === null || value === undefined) return null
+  const trimmed = value.trim()
+  return trimmed === '' ? null : trimmed
+}
+
+export async function updateProfile(deps: AppDeps, auth: AuthContext, input: ProfileInput): Promise<UserDto> {
   const updates: Partial<typeof users.$inferInsert> = { updatedAt: new Date() }
-  if (input.fullName !== undefined) {
-    const trimmed = input.fullName === null ? '' : input.fullName.trim()
-    updates.fullName = trimmed === '' ? null : trimmed
-  }
-  if (input.email !== undefined) {
-    const trimmed = input.email === null ? '' : input.email.trim()
-    updates.email = trimmed === '' ? null : trimmed
-  }
+  if (input.fullName !== undefined) updates.fullName = normalizeOptionalText(input.fullName)
+  if (input.email !== undefined) updates.email = normalizeOptionalText(input.email)
+  if (input.companyName !== undefined) updates.companyName = normalizeOptionalText(input.companyName)
+  if (input.nationalId !== undefined) updates.nationalId = normalizeOptionalText(input.nationalId)
+  if (input.economicCode !== undefined) updates.economicCode = normalizeOptionalText(input.economicCode)
+  if (input.billingAddress !== undefined) updates.billingAddress = normalizeOptionalText(input.billingAddress)
+  if (input.billingPostalCode !== undefined) updates.billingPostalCode = normalizeOptionalText(input.billingPostalCode)
 
   const [updated] = await deps.db.update(users).set(updates).where(eq(users.id, auth.user.id)).returning()
   if (!updated) {

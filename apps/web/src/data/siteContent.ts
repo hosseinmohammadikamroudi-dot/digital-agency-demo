@@ -361,25 +361,125 @@ export type MarketingService = ServiceContentEntry & {
   title: string
   shortTitle: string
   summary: string
+  seoTitle: string
+  seoDescription: string
+  seoKeywords: string[]
 }
 
-type MarketingServiceInput = Pick<Service, 'id' | 'label' | 'shortLabel' | 'description'>
+export const SERVICE_ICON_OPTIONS: { value: string; label: string }[] = [
+  { value: 'briefcase', label: 'کیف کار (پیش‌فرض)' },
+  { value: 'monitor', label: 'نمایشگر و وب‌سایت' },
+  { value: 'pen', label: 'طراحی و رابط کاربری' },
+  { value: 'search', label: 'جست‌وجو و سئو' },
+  { value: 'book', label: 'محتوا و آموزش' },
+  { value: 'megaphone', label: 'بازاریابی و کمپین' },
+  { value: 'shield', label: 'پشتیبانی و امنیت' },
+  { value: 'graduation', label: 'آموزش و انتقال دانش' },
+  { value: 'code', label: 'توسعه نرم‌افزار' },
+  { value: 'layers', label: 'سرویس‌های چندلایه' },
+  { value: 'gauge', label: 'عملکرد و سرعت' },
+  { value: 'shopping-bag', label: 'فروشگاه آنلاین' },
+  { value: 'sparkles', label: 'خدمات خلاقانه' },
+  { value: 'activity', label: 'پایش و تحلیل' },
+  { value: 'bar-chart', label: 'داده و گزارش' },
+]
 
-export function toMarketingService(service: MarketingServiceInput): MarketingService | null {
+const serviceIconMap = new Map<string, LucideIcon>([
+  ['monitor', MonitorSmartphone],
+  ['pen', PenTool],
+  ['search', Search],
+  ['book', BookOpenText],
+  ['megaphone', Megaphone],
+  ['shield', ShieldCheck],
+  ['graduation', GraduationCap],
+  ['code', Code2],
+  ['layers', Layers3],
+  ['gauge', Gauge],
+  ['shopping-bag', ShoppingBag],
+  ['briefcase', BriefcaseBusiness],
+  ['sparkles', Sparkles],
+  ['activity', Activity],
+  ['bar-chart', BarChart3],
+  ['web-design', MonitorSmartphone],
+  ['ui-ux', PenTool],
+  ['seo', Search],
+  ['content', BookOpenText],
+  ['marketing', Megaphone],
+  ['support', ShieldCheck],
+  ['training', GraduationCap],
+])
+
+export function resolveServiceIcon(icon: string | undefined, fallback?: LucideIcon): LucideIcon {
+  if (icon) {
+    const matched = serviceIconMap.get(icon.trim().toLowerCase())
+    if (matched) return matched
+  }
+  return fallback ?? BriefcaseBusiness
+}
+
+function toPersianNumber(value: number): string {
+  return value.toLocaleString('fa-IR', { minimumIntegerDigits: 2, useGrouping: false })
+}
+
+type MarketingServiceInput = Pick<Service, 'id' | 'label' | 'shortLabel' | 'category' | 'description'> &
+  Partial<
+    Pick<
+      Service,
+      'tagline' | 'longDescription' | 'features' | 'icon' | 'seoTitle' | 'seoDescription' | 'seoKeywords' | 'active'
+    >
+  >
+
+const fallbackFeatures = [
+  'مشاوره و نیازسنجی',
+  'برنامه‌ریزی اجرا',
+  'تحویل خروجی‌ها',
+  'مستندسازی',
+  'پشتیبانی پس از تحویل',
+]
+
+const fallbackProcess = [
+  'شناخت نیاز و تعیین محدوده',
+  'برنامه‌ریزی و طراحی راهکار',
+  'اجرا و ارزیابی مرحله‌ای',
+  'تحویل و مستندسازی',
+  'پشتیبانی و بهبود',
+]
+
+export function toMarketingService(service: MarketingServiceInput, index?: number): MarketingService {
   const meta = serviceContentBySlug.get(service.id)
-  if (!meta) return null
+  const summary =
+    service.description.trim() ||
+    service.tagline?.trim() ||
+    meta?.summary ||
+    `${service.label} با رویکردی متناسب با نیاز و دامنه پروژه شما ارائه می‌شود.`
+  const features =
+    service.features && service.features.length > 0 ? service.features : (meta?.features ?? fallbackFeatures)
+  const number = meta?.number ?? (typeof index === 'number' ? toPersianNumber(index + 1) : '')
+  const tag = service.tagline?.trim() || meta?.tag || service.category || 'خدمت دیجیتال'
+  const cardTag = meta?.cardTag || service.shortLabel || service.label
+  const slug = service.id
   return {
-    ...meta,
+    slug,
+    number,
+    tag,
+    cardTag,
+    icon: resolveServiceIcon(service.icon, meta?.icon),
+    summary,
+    intro: service.longDescription?.trim() || meta?.intro || summary,
+    outcomes: meta?.outcomes ?? features.slice(0, 6),
+    process: meta?.process ?? fallbackProcess,
+    features,
+    related: meta?.related ?? [],
     id: service.id,
     title: service.label,
     shortTitle: service.shortLabel,
-    summary: service.description.trim() || meta.summary,
+    seoTitle: service.seoTitle?.trim() || service.label,
+    seoDescription: service.seoDescription?.trim() || summary,
+    seoKeywords:
+      service.seoKeywords && service.seoKeywords.length > 0 ? service.seoKeywords : [service.label, service.shortLabel],
   }
 }
 
 export function toMarketingServices(services: readonly MarketingServiceInput[]): MarketingService[] {
-  return services.flatMap((service) => {
-    const mapped = toMarketingService(service)
-    return mapped ? [mapped] : []
-  })
+  return services.map((service, index) => toMarketingService(service, index))
 }

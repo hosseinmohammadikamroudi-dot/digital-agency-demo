@@ -7,7 +7,7 @@ import { useCreateEstimate } from '../hooks/useEstimates'
 import { useCreateOrder } from '../hooks/useOrders'
 import { toApiError } from '../lib/api/client'
 import { calculateQuote, isPlanSlug, isServiceId, resolveAnswers, type PlanSlug, type ServiceId } from '../data/pricing'
-import { serviceContentBySlug } from '../data/siteContent'
+import { toMarketingServices } from '../data/siteContent'
 import BusinessStep from './wizard/BusinessStep'
 import DetailsStep from './wizard/DetailsStep'
 import ExtrasStep from './wizard/ExtrasStep'
@@ -180,15 +180,17 @@ export default function EstimateWizard() {
     [effectiveSelected, resolvedAnswers, selectedExtras, effectivePlan, pricingServices, questions, catalogPlans],
   )
 
+  const catalogServices = useMemo(() => catalogQuery.data?.services ?? [], [catalogQuery.data])
+
   const visibleServices = useMemo(
     () =>
-      pricingServices.flatMap((configured) => {
-        if (!configured.active) return []
-        const meta = serviceContentBySlug.get(configured.id)
-        if (!meta) return []
-        return [{ id: configured.id, icon: meta.icon, summary: meta.summary, label: configured.label }]
-      }),
-    [pricingServices],
+      toMarketingServices(catalogServices.filter((service) => service.active)).map((service) => ({
+        id: service.id,
+        icon: service.icon,
+        summary: service.summary,
+        label: service.title,
+      })),
+    [catalogServices],
   )
 
   const toggleService = (id: ServiceId) => {

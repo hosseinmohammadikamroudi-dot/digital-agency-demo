@@ -67,6 +67,33 @@ const envSchema = z
     IDPAY_MERCHANT_ID: optionalString,
     IDPAY_SANDBOX: booleanFromEnv(false),
     SEED_ADMIN_PHONE: optionalString,
+
+    SELLER_NAME: z.string().default('استودیو دیجیتال'),
+    SELLER_LEGAL_NAME: z.string().default('استودیو دیجیتال'),
+    SELLER_NATIONAL_ID: optionalString,
+    SELLER_ECONOMIC_CODE: optionalString,
+    SELLER_PHONE: optionalString,
+    SELLER_EMAIL: optionalString,
+    SELLER_WEBSITE: optionalString,
+    SELLER_ADDRESS: z.string().default('تهران، ایران'),
+    SELLER_POSTAL_CODE: optionalString,
+
+    INVOICE_TAX_RATE: z.coerce.number().min(0).max(100).default(10),
+    INVOICE_DUE_DAYS: z.coerce.number().int().min(0).max(365).default(7),
+    INVOICE_NUMBER_PREFIX: z.string().trim().min(2).max(12).default('INV'),
+
+    PDF_RENDERER: z.enum(['auto', 'chromium', 'none']).default('auto'),
+    PDF_CHROMIUM_PATH: optionalString,
+    PDF_TIMEOUT_MS: z.coerce.number().int().min(1000).max(120_000).default(30_000),
+
+    AI_BASE_URL: z.string().url().default('https://api.openai.com/v1'),
+    AI_MODEL: optionalString,
+    AI_API_KEY: optionalString,
+    AI_TIMEOUT_MS: z.coerce.number().int().min(1000).max(60_000).default(20_000),
+    AI_MAX_TOKENS: z.coerce.number().int().min(64).max(4000).default(700),
+    AI_TEMPERATURE: z.coerce.number().min(0).max(2).default(0.3),
+    AI_RATE_LIMIT_MAX: z.coerce.number().int().min(1).max(200).default(20),
+    AI_RATE_LIMIT_WINDOW_SECONDS: z.coerce.number().int().min(60).max(86_400).default(3600),
   })
   .superRefine((value, ctx) => {
     if (value.SMS_PROVIDER === 'kavenegar' && !value.KAVENEGAR_API_KEY) {
@@ -99,6 +126,13 @@ const envSchema = z
         code: 'custom',
         path: ['EXPOSE_OTP_IN_DEV'],
         message: 'EXPOSE_OTP_IN_DEV must be false in production',
+      })
+    }
+    if ((value.AI_API_KEY && !value.AI_MODEL) || (!value.AI_API_KEY && value.AI_MODEL)) {
+      ctx.addIssue({
+        code: 'custom',
+        path: [value.AI_API_KEY ? 'AI_MODEL' : 'AI_API_KEY'],
+        message: 'AI_API_KEY and AI_MODEL must be configured together',
       })
     }
   })

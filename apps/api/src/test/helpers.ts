@@ -3,17 +3,54 @@ import type { FastifyInstance } from 'fastify'
 import { buildApp, type BuildAppOptions } from '../app'
 import { loadConfig } from '../config/env'
 import { seedDatabase } from '../db/seed'
+import { FakePdfRenderer } from '../providers/pdf'
+import { createStorageProvider, type StorageProvider, type PutObjectInput } from '../providers/storage'
 import { MockSmsProvider } from '../providers/sms'
 
 export const TEST_ADMIN_PHONE = '09120000000'
 
+export class MemoryStorageProvider implements StorageProvider {
+  readonly bucket: string
+  readonly objects = new Map<string, { body: Uint8Array | string; contentType: string }>()
+  private readonly delegate: StorageProvider
+
+  constructor(config: Parameters<typeof createStorageProvider>[0]) {
+    this.delegate = createStorageProvider(config)
+    this.bucket = this.delegate.bucket
+  }
+
+  createUploadUrl(input: Parameters<StorageProvider['createUploadUrl']>[0]) {
+    return this.delegate.createUploadUrl(input)
+  }
+
+  createDownloadUrl(
+    key: string,
+    expiresInSeconds?: number,
+    options?: Parameters<StorageProvider['createDownloadUrl']>[2],
+  ) {
+    return this.delegate.createDownloadUrl(key, expiresInSeconds, options)
+  }
+
+  async putObject(input: PutObjectInput): Promise<void> {
+    this.objects.set(input.key, { body: input.body, contentType: input.contentType })
+  }
+}
+
 export async function createTestApp(options: BuildAppOptions = {}): Promise<FastifyInstance> {
   const config = options.config ?? loadConfig(process.env)
-  return buildApp({ ...options, config })
+  return buildApp({
+    storage: options.storage ?? new MemoryStorageProvider(config),
+    pdfRenderer: options.pdfRenderer ?? new FakePdfRenderer(),
+    ...options,
+    config,
+  })
 }
 
 export async function resetTestState(app: FastifyInstance): Promise<void> {
   await app.deps.db.execute(sql`
+    DELETE FROM contract_events;
+    DELETE FROM invoice_items;
+    DELETE FROM invoice_sequences;
     DELETE FROM order_line_items;
     DELETE FROM order_answers;
     DELETE FROM order_milestones;

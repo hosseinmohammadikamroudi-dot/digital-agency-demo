@@ -1,8 +1,14 @@
-import { useMemo, useState } from 'react'
-import { CircleDollarSign, LockKeyhole, RefreshCw, Save } from 'lucide-react'
-import type { Plan, PlanUpdateInput, Service } from '@agency/shared'
+import { useMemo, useState, type FormEvent } from 'react'
+import { CircleDollarSign, LockKeyhole, Plus, RefreshCw, Save, Trash2 } from 'lucide-react'
+import { LEGACY_PLAN_SLUGS, type Plan, type PlanCreateInput, type PlanUpdateInput, type Service } from '@agency/shared'
 import { formatMoney } from '../../data/portalOrder'
-import { useAdminCatalog, useUpdatePlan, useUpdateServicePricing } from '../../hooks/useAdmin'
+import {
+  useAdminCatalog,
+  useCreatePlan,
+  useDeletePlan,
+  useUpdatePlan,
+  useUpdateServicePricing,
+} from '../../hooks/useAdmin'
 import { toApiError } from '../../lib/api/client'
 import { EmptyPanel, PageHeading } from './AdminUi'
 
@@ -52,15 +58,35 @@ function buildPlanPatch(plan: Plan, draft: PlanDraft): PlanUpdateInput | null {
   return Object.keys(patch).length ? patch : null
 }
 
+function isLegacyPlan(slug: string): boolean {
+  return (LEGACY_PLAN_SLUGS as readonly string[]).includes(slug)
+}
+
+const EMPTY_PLAN_FORM = {
+  slug: '',
+  name: '',
+  english: '',
+  description: '',
+  multiplier: '1',
+  featured: false,
+  bestFor: '',
+  featuresText: '',
+  active: true,
+}
+
 export default function PricingPage() {
   const catalogQuery = useAdminCatalog()
   const updateServicePricing = useUpdateServicePricing()
+  const createPlan = useCreatePlan()
   const updatePlan = useUpdatePlan()
+  const deletePlan = useDeletePlan()
   const [priceDrafts, setPriceDrafts] = useState<Record<string, string>>({})
   const [planDrafts, setPlanDrafts] = useState<Record<string, PlanDraft>>({})
   const [savedServiceId, setSavedServiceId] = useState<string | null>(null)
   const [savedPlanSlug, setSavedPlanSlug] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [planForm, setPlanForm] = useState(EMPTY_PLAN_FORM)
+  const [createdPlanName, setCreatedPlanName] = useState<string | null>(null)
 
   const services = useMemo(() => catalogQuery.data?.services ?? [], [catalogQuery.data])
   const plans = useMemo(() => catalogQuery.data?.plans ?? [], [catalogQuery.data])
@@ -120,6 +146,61 @@ export default function PricingPage() {
     }
   }
 
+  const removePlan = async (plan: Plan) => {
+    if (!window.confirm(`پلن «${plan.name}» حذف شود؟ این عمل قابل بازگشت نیست.`)) return
+    setError(null)
+    setSavedPlanSlug(null)
+    try {
+      await deletePlan.mutateAsync(plan.slug)
+      setPlanDrafts((current) => {
+        const next = { ...current }
+        delete next[plan.slug]
+        return next
+      })
+    } catch (deleteError) {
+      setError(toApiError(deleteError).message)
+    }
+  }
+
+  const createNewPlan = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    setError(null)
+    setCreatedPlanName(null)
+    if (!planForm.name.trim() || !planForm.english.trim()) {
+      setError('نام فارسی و انگلیسی پلن الزامی است.')
+      return
+    }
+    const slug = planForm.slug.trim()
+    if (slug && !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug)) {
+      setError('شناسه پلن باید فقط شامل حروف کوچک انگلیسی، عدد و خط تیره باشد (مثلاً startup).')
+      return
+    }
+    const multiplier = Number(planForm.multiplier)
+    if (!Number.isFinite(multiplier) || multiplier < 0.1 || multiplier > 5) {
+      setError('ضریب پلن باید عددی بین ۰.۱ تا ۵ باشد.')
+      return
+    }
+    const input: PlanCreateInput = {
+      ...(slug ? { slug } : {}),
+      name: planForm.name.trim(),
+      english: planForm.english.trim(),
+      description: planForm.description.trim(),
+      multiplier,
+      featured: planForm.featured,
+      bestFor: planForm.bestFor.trim(),
+      features: parseFeatures(planForm.featuresText),
+      active: planForm.active,
+    }
+    try {
+      const { plan } = await createPlan.mutateAsync(input)
+      setPlanDrafts((current) => ({ ...current, [plan.slug]: toPlanDraft(plan) }))
+      setCreatedPlanName(plan.name)
+      setPlanForm(EMPTY_PLAN_FORM)
+    } catch (createError) {
+      setError(toApiError(createError).message)
+    }
+  }
+
   const activeCount = services.filter((item) => item.active).length
 
   return (
@@ -127,11 +208,16 @@ export default function PricingPage() {
       <PageHeading
         eyebrow="PRICING ENGINE"
         title="مدیریت تعرفه‌ها"
-        description="قیمت پایه خدمات و ضریب پلن‌ها را تغییر دهید؛ ارقام جدید در برآوردها و سفارش‌های بعدی ویزارد استفاده می‌شوند."
+        description="قیمت پایه خدمات و ضریب پلن‌ها را تغییر دهید یا پلن جدید بسازید؛ ارقام جدید در برآوردها و سفارش‌های بعدی ویزارد استفاده می‌شوند."
       />
       {error && (
         <div className="portal-error-banner" role="alert">
           <span>{error}</span>
+        </div>
+      )}
+      {createdPlanName && (
+        <div className="portal-success-banner" role="status">
+          <span>پلن «{createdPlanName}» ایجاد شد و در ویزارد و صفحه تعرفه‌ها قابل انتخاب است.</span>
         </div>
       )}
       {catalogQuery.isLoading ? (
@@ -210,11 +296,117 @@ export default function PricingPage() {
             </div>
           </section>
 
+          <details className="portal-card admin-card admin-create-panel">
+            <summary>
+              <Plus size={17} />
+              <span>
+                <strong>افزودن پلن جدید</strong>
+                <small>پلن جدید با شناسه یکتا و ضریب محاسبه بسازید.</small>
+              </span>
+            </summary>
+            <form className="admin-editor-form admin-create-form" onSubmit={createNewPlan}>
+              <div className="admin-form-grid">
+                <label>
+                  شناسه پلن (اختیاری)
+                  <input
+                    dir="ltr"
+                    value={planForm.slug}
+                    onChange={(event) => setPlanForm((current) => ({ ...current, slug: event.target.value }))}
+                    placeholder="startup"
+                  />
+                </label>
+                <label>
+                  نام فارسی
+                  <input
+                    value={planForm.name}
+                    onChange={(event) => setPlanForm((current) => ({ ...current, name: event.target.value }))}
+                    placeholder="استارتاپی"
+                    required
+                  />
+                </label>
+                <label>
+                  نام انگلیسی
+                  <input
+                    dir="ltr"
+                    value={planForm.english}
+                    onChange={(event) => setPlanForm((current) => ({ ...current, english: event.target.value }))}
+                    placeholder="Startup"
+                    required
+                  />
+                </label>
+                <label>
+                  ضریب محاسبه
+                  <input
+                    type="number"
+                    min="0.1"
+                    max="5"
+                    step="0.05"
+                    dir="ltr"
+                    value={planForm.multiplier}
+                    onChange={(event) => setPlanForm((current) => ({ ...current, multiplier: event.target.value }))}
+                    required
+                  />
+                </label>
+                <label>
+                  مناسب برای
+                  <input
+                    value={planForm.bestFor}
+                    onChange={(event) => setPlanForm((current) => ({ ...current, bestFor: event.target.value }))}
+                  />
+                </label>
+                <label className="admin-inline-check admin-form-check">
+                  <input
+                    type="checkbox"
+                    checked={planForm.featured}
+                    onChange={(event) => setPlanForm((current) => ({ ...current, featured: event.target.checked }))}
+                  />
+                  پلن پیشنهادی
+                </label>
+                <label className="admin-inline-check admin-form-check">
+                  <input
+                    type="checkbox"
+                    checked={planForm.active}
+                    onChange={(event) => setPlanForm((current) => ({ ...current, active: event.target.checked }))}
+                  />
+                  فعال
+                </label>
+              </div>
+              <label className="admin-form-field">
+                توضیح کوتاه
+                <textarea
+                  rows={2}
+                  value={planForm.description}
+                  onChange={(event) => setPlanForm((current) => ({ ...current, description: event.target.value }))}
+                />
+              </label>
+              <label className="admin-form-field">
+                ویژگی‌ها (هر خط یک مورد)
+                <textarea
+                  rows={4}
+                  value={planForm.featuresText}
+                  onChange={(event) => setPlanForm((current) => ({ ...current, featuresText: event.target.value }))}
+                />
+              </label>
+              <div className="admin-editor-actions">
+                <button
+                  className="button button-primary admin-save-button"
+                  type="submit"
+                  disabled={createPlan.isPending}
+                >
+                  <Plus size={15} /> {createPlan.isPending ? 'در حال ایجاد...' : 'ایجاد پلن'}
+                </button>
+              </div>
+            </form>
+          </details>
+
           <section className="portal-card admin-card">
             <div className="portal-card-heading">
               <div>
                 <h3>پلن‌ها و ضریب محاسبه</h3>
-                <p>شناسه پلن‌ها ثابت است؛ نام، ضریب، توضیحات و وضعیت فعال‌بودن قابل ویرایش‌اند.</p>
+                <p>
+                  پلن‌های پیش‌فرض قابل حذف نیستند؛ پلن‌های سفارشی بدون سابقه استفاده قابل حذف‌اند. حداقل یک پلن باید
+                  فعال بماند.
+                </p>
               </div>
               <CircleDollarSign size={19} />
             </div>
@@ -223,6 +415,8 @@ export default function PricingPage() {
                 const draft = planDrafts[plan.slug] ?? toPlanDraft(plan)
                 const patch = buildPlanPatch(plan, draft)
                 const pending = updatePlan.isPending && updatePlan.variables?.slug === plan.slug
+                const deleting = deletePlan.isPending && deletePlan.variables === plan.slug
+                const legacy = isLegacyPlan(plan.slug)
                 return (
                   <article className={`admin-plan-card ${!draft.active ? 'disabled' : ''}`} key={plan.slug}>
                     <div className="admin-plan-head">
@@ -309,14 +503,27 @@ export default function PricingPage() {
                             ? 'پلن فعال'
                             : 'پلن غیرفعال'}
                       </span>
-                      <button
-                        type="button"
-                        className="button button-primary admin-save-button"
-                        disabled={!patch || pending}
-                        onClick={() => void savePlan(plan)}
-                      >
-                        <Save size={15} /> {pending ? 'در حال ذخیره...' : 'ذخیره پلن'}
-                      </button>
+                      <div className="admin-row-actions">
+                        <button
+                          type="button"
+                          className="button button-primary admin-save-button"
+                          disabled={!patch || pending}
+                          onClick={() => void savePlan(plan)}
+                        >
+                          <Save size={15} /> {pending ? 'در حال ذخیره...' : 'ذخیره پلن'}
+                        </button>
+                        {!legacy && (
+                          <button
+                            type="button"
+                            className="button admin-row-delete"
+                            disabled={deleting}
+                            onClick={() => void removePlan(plan)}
+                            title="حذف پلن سفارشی"
+                          >
+                            <Trash2 size={14} /> {deleting ? '...' : 'حذف'}
+                          </button>
+                        )}
+                      </div>
                     </div>
                   </article>
                 )
@@ -329,7 +536,7 @@ export default function PricingPage() {
         <LockKeyhole size={17} />
         <span>
           این تعرفه‌ها قابل تغییرند و در سرور ذخیره می‌شوند. تغییر تعرفه یا ضریب پلن، سفارش‌ها و پیش‌فاکتورهایی را که
-          قبلاً ثبت شده‌اند بازنویسی نمی‌کند. حداقل یک پلن باید فعال بماند.
+          قبلاً ثبت شده‌اند بازنویسی نمی‌کند. پلن‌های استفاده‌شده در سفارش‌ها یا برآوردها به جای حذف باید غیرفعال شوند.
         </span>
       </div>
     </>

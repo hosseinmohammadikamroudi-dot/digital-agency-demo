@@ -14,10 +14,23 @@ export type UploadUrlResult = {
   expiresInSeconds: number
 }
 
+export type PutObjectInput = {
+  key: string
+  body: Uint8Array | string
+  contentType: string
+  cacheControl?: string
+}
+
+export type DownloadUrlOptions = {
+  contentDisposition?: string
+  contentType?: string
+}
+
 export interface StorageProvider {
   readonly bucket: string
   createUploadUrl(input: UploadUrlInput): Promise<UploadUrlResult>
-  createDownloadUrl(key: string, expiresInSeconds?: number): Promise<string>
+  createDownloadUrl(key: string, expiresInSeconds?: number, options?: DownloadUrlOptions): Promise<string>
+  putObject(input: PutObjectInput): Promise<void>
 }
 
 export type S3StorageOptions = {
@@ -62,9 +75,26 @@ export class S3StorageProvider implements StorageProvider {
     }
   }
 
-  async createDownloadUrl(key: string, expiresInSeconds = 600): Promise<string> {
-    const command = new GetObjectCommand({ Bucket: this.bucket, Key: key })
+  async createDownloadUrl(key: string, expiresInSeconds = 600, options: DownloadUrlOptions = {}): Promise<string> {
+    const command = new GetObjectCommand({
+      Bucket: this.bucket,
+      Key: key,
+      ...(options.contentDisposition ? { ResponseContentDisposition: options.contentDisposition } : {}),
+      ...(options.contentType ? { ResponseContentType: options.contentType } : {}),
+    })
     return getSignedUrl(this.client, command, { expiresIn: expiresInSeconds })
+  }
+
+  async putObject(input: PutObjectInput): Promise<void> {
+    await this.client.send(
+      new PutObjectCommand({
+        Bucket: this.bucket,
+        Key: input.key,
+        Body: input.body,
+        ContentType: input.contentType,
+        ...(input.cacheControl ? { CacheControl: input.cacheControl } : {}),
+      }),
+    )
   }
 }
 

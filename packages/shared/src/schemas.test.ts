@@ -16,8 +16,11 @@ describe('shared schemas', () => {
     expect(parsed).toEqual({ selected: ['seo'], answers: {}, selectedExtras: [], plan: 'professional' })
   })
 
-  it('rejects unknown services in quote inputs', () => {
-    expect(quoteInputSchema.safeParse({ selected: ['unknown'] }).success).toBe(false)
+  it('validates dynamic service and plan key format in quote inputs', () => {
+    expect(quoteInputSchema.safeParse({ selected: ['custom-service'] }).success).toBe(true)
+    expect(quoteInputSchema.safeParse({ selected: ['Invalid Service'] }).success).toBe(false)
+    expect(quoteInputSchema.safeParse({ selected: ['seo'], plan: 'gold' }).success).toBe(true)
+    expect(quoteInputSchema.safeParse({ selected: ['seo'], plan: 'Not A Plan' }).success).toBe(false)
     expect(quoteInputSchema.safeParse({ selected: [] }).success).toBe(false)
   })
 })

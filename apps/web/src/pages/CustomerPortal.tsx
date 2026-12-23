@@ -169,8 +169,8 @@ export default function CustomerPortal({ pathname }: { pathname: string }) {
                   </div>
                 )}
                 {pathname === '/account/projects' && <ProjectsPage orders={orders} />}
-                {pathname === '/account/contracts' && <ContractsPage orders={orders} />}
-                {pathname === '/account/invoices' && <InvoicesPage orders={orders} />}
+                {pathname === '/account/contracts' && <ContractsPage />}
+                {pathname === '/account/invoices' && <InvoicesPage />}
                 {pathname === '/account/payments' && <PaymentsPage orders={orders} />}
                 {pathname === '/account/files' && <FilesPage orders={orders} />}
                 {pathname === '/account/messages' && <MessagesPage orders={orders} />}

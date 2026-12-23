@@ -1,10 +1,11 @@
 import type { Order, PaymentCreateInput, PaymentCreateResponse } from '@agency/shared'
 import { and, eq } from 'drizzle-orm'
 import type { AppConfig } from '../config/env'
-import { invoices, orderMessages, payments, type OrderRow } from '../db/schema'
+import { orderMessages, payments, type OrderRow } from '../db/schema'
 import { BadRequestError, ConflictError, NotFoundError, ServiceUnavailableError } from '../lib/errors'
 import type { AuthContext } from './auth.service'
 import type { AppDeps } from './context'
+import { ensureInvoiceDocument, issueInvoiceForOrderTx } from './invoice.service'
 import { findOrderById, findOrderForAuth, loadOrderDto, toPaymentDto } from './orders.service'
 import type { PaymentGatewayId } from '../providers/payment'
 
@@ -112,8 +113,8 @@ async function finalizePaymentSuccess(
   refId: string | undefined,
 ): Promise<void> {
   const now = new Date()
-  await deps.db.transaction(async (tx) => {
-    await tx
+  const invoiceResult = await deps.db.transaction(async (tx) => {
+    const [updatedPayment] = await tx
       .update(payments)
       .set({
         status: 'paid',
@@ -121,24 +122,24 @@ async function finalizePaymentSuccess(
         receipt: refId ?? null,
         providerRef: refId ?? null,
       })
-      .where(eq(payments.id, payment.id))
+      .where(and(eq(payments.id, payment.id), eq(payments.status, 'pending')))
+      .returning()
+    if (!updatedPayment) return null
 
-    await tx.insert(invoices).values({
-      orderId: order.id,
-      number: `INV-${order.code}-${payment.id.slice(0, 8).toUpperCase()}`,
-      amount: Number(payment.amount),
-      status: 'paid',
-      issuedAt: now,
-      paidAt: now,
-    })
+    const issued = await issueInvoiceForOrderTx(tx, deps, order)
 
     const amountLabel = new Intl.NumberFormat('fa-IR').format(Number(payment.amount))
     await tx.insert(orderMessages).values({
       orderId: order.id,
       sender: 'system',
-      body: `پرداخت به مبلغ ${amountLabel} تومان با موفقیت ثبت شد.${refId ? ` کد پیگیری: ${refId}` : ''}`,
+      body: `پرداخت به مبلغ ${amountLabel} تومان با موفقیت ثبت شد.${refId ? ` کد پیگیری: ${refId}` : ''} فاکتور ${issued.invoice.number} صادر شد.`,
     })
+    return issued
   })
+
+  if (invoiceResult?.needsDocument) {
+    await ensureInvoiceDocument(deps, invoiceResult.invoice).catch(() => null)
+  }
 }
 
 async function markPaymentFailed(deps: AppDeps, payment: PaymentRow): Promise<void> {

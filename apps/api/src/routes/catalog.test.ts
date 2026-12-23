@@ -46,7 +46,11 @@ describe('catalog endpoints', () => {
     expect(items.every((item) => item.serviceId === 'seo')).toBe(true)
     expect(items[0].options.length).toBeGreaterThan(0)
 
-    const invalid = await app.inject({ method: 'GET', url: '/api/v1/catalog/questions?service=unknown' })
+    const unknown = await app.inject({ method: 'GET', url: '/api/v1/catalog/questions?service=unknown' })
+    expect(unknown.statusCode).toBe(200)
+    expect(unknown.json().items).toEqual([])
+
+    const invalid = await app.inject({ method: 'GET', url: '/api/v1/catalog/questions?service=Invalid%20Service' })
     expect(invalid.statusCode).toBe(400)
     expect(invalid.json().error.code).toBe('validation_error')
   })
@@ -112,7 +116,15 @@ describe('quote calculation', () => {
       payload: { selected: ['not-a-service'] },
     })
     expect(unknownService.statusCode).toBe(400)
-    expect(unknownService.json().error.code).toBe('validation_error')
+    expect(unknownService.json().error.code).toBe('service_unavailable')
+
+    const malformedService = await app.inject({
+      method: 'POST',
+      url: '/api/v1/quotes/calculate',
+      payload: { selected: ['Not A Service'] },
+    })
+    expect(malformedService.statusCode).toBe(400)
+    expect(malformedService.json().error.code).toBe('validation_error')
 
     const invalidPlan = await app.inject({
       method: 'POST',
@@ -120,6 +132,7 @@ describe('quote calculation', () => {
       payload: { selected: ['seo'], plan: 'gold' },
     })
     expect(invalidPlan.statusCode).toBe(400)
+    expect(invalidPlan.json().error.code).toBe('plan_unavailable')
   })
 
   it('rejects inactive services with a domain error', async () => {

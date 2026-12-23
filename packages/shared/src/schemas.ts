@@ -16,20 +16,20 @@ import {
 } from './constants'
 import type { Permission } from './constants'
 import { normalizeIranianMobile } from './phone'
-import {
-  DEFAULT_PLAN,
-  PLAN_SLUGS,
-  SERVICE_IDS,
-  type PlanSlug,
-  type PricingQuestionType,
-  type ServiceBilling,
-  type ServiceId,
-} from './pricing'
+import { DEFAULT_PLAN, type PricingQuestionType, type ServiceBilling, type ServicePricingMode } from './pricing'
 
-export const serviceIdSchema = z.enum(SERVICE_IDS as unknown as [ServiceId, ...ServiceId[]])
-export const planSlugSchema = z.enum(PLAN_SLUGS as unknown as [PlanSlug, ...PlanSlug[]])
+export const catalogKeySchema = z
+  .string()
+  .trim()
+  .min(2)
+  .max(60)
+  .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, 'شناسه باید فقط شامل حروف کوچک انگلیسی، عدد و خط تیره باشد')
+
+export const serviceIdSchema = catalogKeySchema
+export const planSlugSchema = catalogKeySchema
 export const serviceBillingSchema = z.enum(['project', 'monthly'] satisfies ServiceBilling[])
 export const questionTypeSchema = z.enum(['select', 'number', 'text'] satisfies PricingQuestionType[])
+export const servicePricingModeSchema = z.enum(['legacy', 'generic'] satisfies ServicePricingMode[])
 
 export const phoneSchema = z
   .string()
@@ -53,13 +53,18 @@ export const otpVerifySchema = z.object({
 export const updateProfileSchema = z.object({
   fullName: z.string().trim().max(120).nullable().optional(),
   email: z.union([z.string().trim().email('ایمیل معتبر نیست').max(200), z.literal(''), z.null()]).optional(),
+  companyName: z.string().trim().max(200).nullable().optional(),
+  nationalId: z.string().trim().max(20).nullable().optional(),
+  economicCode: z.string().trim().max(20).nullable().optional(),
+  billingAddress: z.string().trim().max(1000).nullable().optional(),
+  billingPostalCode: z.string().trim().max(20).nullable().optional(),
 })
 
 export const answerValueSchema = z.union([z.string(), z.number(), z.boolean()])
 export const answerMapSchema = z.record(z.string(), z.record(z.string(), answerValueSchema))
 
 export const quoteInputSchema = z.object({
-  selected: z.array(serviceIdSchema).min(1).max(SERVICE_IDS.length),
+  selected: z.array(serviceIdSchema).min(1).max(20),
   answers: answerMapSchema.default({}),
   selectedExtras: z.array(z.string().trim().min(1).max(60)).max(20).default([]),
   plan: planSlugSchema.default(DEFAULT_PLAN),
@@ -99,6 +104,11 @@ export const userSchema = z.object({
   phone: z.string(),
   fullName: z.string().nullable(),
   email: z.string().nullable(),
+  companyName: z.string().nullable(),
+  nationalId: z.string().nullable(),
+  economicCode: z.string().nullable(),
+  billingAddress: z.string().nullable(),
+  billingPostalCode: z.string().nullable(),
   roleId: z.string(),
   permissions: z.array(z.string()),
   createdAt: z.string(),
@@ -132,8 +142,16 @@ export const serviceSchema = z.object({
   shortLabel: z.string(),
   category: z.string(),
   description: z.string(),
+  tagline: z.string(),
+  longDescription: z.string(),
+  features: z.array(z.string()),
+  icon: z.string(),
+  seoTitle: z.string(),
+  seoDescription: z.string(),
+  seoKeywords: z.array(z.string()),
   basePrice: z.number(),
   billing: serviceBillingSchema,
+  pricingMode: servicePricingModeSchema,
   active: z.boolean(),
   sortOrder: z.number().int(),
 })
@@ -144,6 +162,7 @@ export const questionSchema = z.object({
   label: z.string(),
   type: questionTypeSchema,
   options: z.array(z.string()),
+  optionImpacts: z.record(z.string(), z.number()),
   min: z.number().int().nullable(),
   max: z.number().int().nullable(),
   defaultValue: answerValueSchema.nullable(),
@@ -179,13 +198,24 @@ export const questionResponseSchema = z.object({ question: questionSchema })
 export const planResponseSchema = z.object({ plan: planSchema })
 export const deleteResponseSchema = z.object({ ok: z.literal(true) })
 
+const serviceFeaturesSchema = z.array(z.string().trim().min(1).max(200)).max(30)
+const seoKeywordsSchema = z.array(z.string().trim().min(1).max(80)).max(30)
+
 export const serviceUpdateSchema = z
   .object({
     label: z.string().trim().min(1).max(160).optional(),
     shortLabel: z.string().trim().min(1).max(100).optional(),
     category: z.string().trim().min(1).max(120).optional(),
     description: z.string().trim().max(1000).optional(),
+    tagline: z.string().trim().max(240).optional(),
+    longDescription: z.string().trim().max(10000).optional(),
+    features: serviceFeaturesSchema.optional(),
+    icon: z.string().trim().max(80).optional(),
+    seoTitle: z.string().trim().max(200).optional(),
+    seoDescription: z.string().trim().max(500).optional(),
+    seoKeywords: seoKeywordsSchema.optional(),
     billing: serviceBillingSchema.optional(),
+    pricingMode: servicePricingModeSchema.optional(),
     active: z.boolean().optional(),
     sortOrder: z.number().int().min(0).max(1000).optional(),
   })
@@ -195,6 +225,26 @@ export const serviceUpdateSchema = z
 
 export const servicePricingUpdateSchema = z.object({
   basePrice: z.number().int().min(0).max(1_000_000_000_000),
+})
+
+export const serviceCreateSchema = z.object({
+  id: catalogKeySchema.optional(),
+  label: z.string().trim().min(1).max(160),
+  shortLabel: z.string().trim().min(1).max(100),
+  category: z.string().trim().min(1).max(120),
+  description: z.string().trim().max(1000).default(''),
+  tagline: z.string().trim().max(240).default(''),
+  longDescription: z.string().trim().max(10000).default(''),
+  features: serviceFeaturesSchema.default([]),
+  icon: z.string().trim().max(80).default(''),
+  seoTitle: z.string().trim().max(200).default(''),
+  seoDescription: z.string().trim().max(500).default(''),
+  seoKeywords: seoKeywordsSchema.default([]),
+  basePrice: z.number().int().min(0).max(1_000_000_000_000),
+  billing: serviceBillingSchema.default('project'),
+  pricingMode: servicePricingModeSchema.default('generic'),
+  active: z.boolean().default(true),
+  sortOrder: z.number().int().min(0).max(1000).optional(),
 })
 
 export const planUpdateSchema = z
@@ -213,13 +263,28 @@ export const planUpdateSchema = z
     message: 'حداقل یک فیلد باید تغییر کند',
   })
 
+export const planCreateSchema = z.object({
+  slug: catalogKeySchema.optional(),
+  name: z.string().trim().min(1).max(80),
+  english: z.string().trim().min(1).max(80),
+  description: z.string().trim().max(500).default(''),
+  multiplier: z.number().min(0.1).max(5),
+  featured: z.boolean().default(false),
+  bestFor: z.string().trim().max(200).default(''),
+  features: z.array(z.string().trim().min(1).max(160)).max(20).default([]),
+  active: z.boolean().default(true),
+  sortOrder: z.number().int().min(0).max(1000).optional(),
+})
+
 const questionOptionsSchema = z.array(z.string().trim().min(1).max(120)).max(30)
+const optionImpactsSchema = z.record(z.string().trim().min(1).max(120), z.number().finite())
 
 export const questionCreateSchema = z.object({
   serviceId: serviceIdSchema,
   label: z.string().trim().min(1).max(200),
   type: questionTypeSchema,
   options: questionOptionsSchema.default([]),
+  optionImpacts: optionImpactsSchema.default({}),
   min: z.number().int().min(0).max(1_000_000).nullable().optional(),
   max: z.number().int().min(0).max(1_000_000).nullable().optional(),
   defaultValue: answerValueSchema.nullable().optional(),
@@ -234,6 +299,7 @@ export const questionUpdateSchema = z
     label: z.string().trim().min(1).max(200).optional(),
     type: questionTypeSchema.optional(),
     options: questionOptionsSchema.optional(),
+    optionImpacts: optionImpactsSchema.optional(),
     min: z.number().int().min(0).max(1_000_000).nullable().optional(),
     max: z.number().int().min(0).max(1_000_000).nullable().optional(),
     defaultValue: answerValueSchema.nullable().optional(),
@@ -559,25 +625,91 @@ export const paymentSchema = z.object({
   paidAt: z.string().nullable(),
 })
 
+export const sellerInfoSchema = z.object({
+  name: z.string(),
+  legalName: z.string(),
+  nationalId: z.string().nullable(),
+  economicCode: z.string().nullable(),
+  phone: z.string().nullable(),
+  email: z.string().nullable(),
+  website: z.string().nullable(),
+  address: z.string(),
+  postalCode: z.string().nullable(),
+})
+
+export const invoiceItemSchema = z.object({
+  id: z.string(),
+  description: z.string(),
+  quantity: z.number().int(),
+  unitPrice: z.number(),
+  amount: z.number(),
+  sortOrder: z.number().int(),
+})
+
 export const invoiceSchema = z.object({
   id: z.string(),
+  orderId: z.string(),
   number: z.string(),
   amount: z.number(),
+  subtotal: z.number(),
+  taxRate: z.number(),
+  taxAmount: z.number(),
   status: invoiceStatusSchema,
+  buyerName: z.string(),
+  buyerPhone: z.string(),
+  buyerEmail: z.string().nullable(),
+  buyerAddress: z.string(),
+  buyerNationalId: z.string().nullable(),
+  buyerEconomicCode: z.string().nullable(),
+  pdfAvailable: z.boolean(),
+  pdfGeneratedAt: z.string().nullable(),
+  sequenceYear: z.number().int().nullable(),
+  sequenceNumber: z.number().int().nullable(),
   issuedAt: z.string().nullable(),
   dueAt: z.string().nullable(),
   paidAt: z.string().nullable(),
   createdAt: z.string(),
 })
 
+export const invoiceDetailSchema = invoiceSchema.extend({
+  items: z.array(invoiceItemSchema),
+  seller: sellerInfoSchema,
+})
+
 export const contractSchema = z.object({
   id: z.string(),
+  orderId: z.string(),
   title: z.string(),
   status: contractStatusSchema,
   body: z.string().nullable(),
+  contentHash: z.string().nullable(),
+  signatureMethod: z.string().nullable(),
+  signerName: z.string().nullable(),
+  signerPhone: z.string().nullable(),
+  pdfAvailable: z.boolean(),
+  pdfGeneratedAt: z.string().nullable(),
   signedAt: z.string().nullable(),
+  sentAt: z.string().nullable(),
+  cancelledAt: z.string().nullable(),
   createdAt: z.string(),
   updatedAt: z.string(),
+})
+
+export const contractEventSchema = z.object({
+  id: z.string(),
+  type: z.string(),
+  actorUserId: z.string().nullable(),
+  ip: z.string().nullable(),
+  userAgent: z.string().nullable(),
+  metadata: z.record(z.string(), z.unknown()),
+  createdAt: z.string(),
+})
+
+export const contractDetailSchema = contractSchema.extend({
+  snapshot: z.record(z.string(), z.unknown()),
+  signerIp: z.string().nullable(),
+  signerUserAgent: z.string().nullable(),
+  events: z.array(contractEventSchema),
 })
 
 export const orderSchema = orderSummarySchema.extend({
@@ -656,6 +788,8 @@ export const presignUploadResponseSchema = z.object({
 export const fileDownloadResponseSchema = z.object({
   url: z.string(),
   expiresInSeconds: z.number().int(),
+  filename: z.string().optional(),
+  format: z.enum(['pdf', 'html']).optional(),
 })
 
 export const paymentCreateSchema = z.object({
@@ -677,6 +811,129 @@ export const paymentCallbackQuerySchema = z.object({
   track_id: z.string().optional(),
 })
 
+export const contractOrderSchema = z.object({
+  id: z.string(),
+  code: z.string(),
+  title: z.string(),
+  total: z.number(),
+  customer: orderCustomerSchema,
+})
+
+export const contractListItemSchema = contractSchema.extend({
+  order: contractOrderSchema,
+})
+export const contractsListResponseSchema = z.object({
+  items: z.array(contractListItemSchema),
+  total: z.number().int(),
+  page: z.number().int(),
+  pageSize: z.number().int(),
+})
+export const contractListQuerySchema = z.object({
+  orderId: z.string().uuid().optional(),
+  status: contractStatusSchema.optional(),
+  page: z.coerce.number().int().min(1).default(1),
+  pageSize: z.coerce.number().int().min(1).max(50).default(20),
+})
+export const contractResponseSchema = z.object({ contract: contractDetailSchema })
+export const contractCreateSchema = z.object({
+  orderId: z.string().uuid(),
+  title: z.string().trim().min(1).max(200),
+  body: z.string().trim().min(1).max(50_000).optional(),
+})
+export const contractUpdateSchema = z
+  .object({
+    title: z.string().trim().min(1).max(200).optional(),
+    body: z.string().trim().min(1).max(50_000).optional(),
+  })
+  .refine((value) => Object.values(value).some((item) => item !== undefined), {
+    message: 'حداقل یک فیلد باید تغییر کند',
+  })
+export const contractSignOtpRequestSchema = z.object({
+  fullName: z.string().trim().min(2).max(120).optional(),
+})
+export const contractSignOtpResponseSchema = otpRequestResponseSchema
+export const contractSignConfirmSchema = z.object({
+  code: z
+    .string()
+    .trim()
+    .regex(/^\d{6}$/, 'کد تأیید باید شش رقم باشد'),
+})
+export const contractSignResponseSchema = z.object({ contract: contractDetailSchema })
+export const contractVerifyResponseSchema = z.object({
+  valid: z.boolean(),
+  contract: z
+    .object({
+      id: z.string(),
+      title: z.string(),
+      status: contractStatusSchema,
+      contentHash: z.string(),
+      signedAt: z.string().nullable(),
+      signerName: z.string().nullable(),
+      createdAt: z.string(),
+    })
+    .nullable(),
+})
+
+export const invoiceOrderSchema = z.object({
+  id: z.string(),
+  code: z.string(),
+  title: z.string(),
+  total: z.number(),
+  customer: orderCustomerSchema,
+})
+export const adminInvoiceSchema = invoiceSchema.extend({
+  order: invoiceOrderSchema,
+})
+export const invoiceListQuerySchema = z.object({
+  status: invoiceStatusSchema.optional(),
+  orderId: z.string().uuid().optional(),
+  query: z.string().trim().max(100).optional(),
+  page: z.coerce.number().int().min(1).default(1),
+  pageSize: z.coerce.number().int().min(1).max(50).default(20),
+})
+export const invoicesListResponseSchema = z.object({
+  items: z.array(adminInvoiceSchema),
+  total: z.number().int(),
+  page: z.number().int(),
+  pageSize: z.number().int(),
+})
+export const invoiceResponseSchema = z.object({ invoice: invoiceSchema })
+export const invoiceDetailResponseSchema = z.object({ invoice: invoiceDetailSchema })
+export const invoiceCreateItemSchema = z.object({
+  description: z.string().trim().min(1).max(300),
+  quantity: z.number().int().min(1).max(1000).default(1),
+  unitPrice: z.number().int().min(0).max(1_000_000_000_000),
+})
+export const invoiceCreateSchema = z.object({
+  orderId: z.string().uuid(),
+  dueAt: z.string().datetime().optional(),
+  taxRate: z.number().min(0).max(100).optional(),
+  items: z.array(invoiceCreateItemSchema).min(1).max(50).optional(),
+})
+
+export const assistantMessageSchema = z.object({
+  role: z.enum(['user', 'assistant']),
+  content: z.string().trim().min(1).max(4000),
+})
+export const assistantChatRequestSchema = z.object({
+  messages: z
+    .array(assistantMessageSchema)
+    .min(1)
+    .max(20)
+    .refine((items) => items[items.length - 1]?.role === 'user', {
+      message: 'آخرین پیام باید از سوی کاربر باشد.',
+    }),
+})
+export const assistantLinkSchema = z.object({
+  href: z.string(),
+  label: z.string(),
+})
+export const assistantChatResponseSchema = z.object({
+  reply: z.string(),
+  source: z.enum(['ai', 'fallback']),
+  links: z.array(assistantLinkSchema),
+})
+
 export type BusinessInfo = z.infer<typeof businessInfoSchema>
 export type Estimate = z.infer<typeof estimateSchema>
 export type EstimateInput = z.infer<typeof estimateInputSchema>
@@ -694,7 +951,23 @@ export type OrderMessage = z.infer<typeof messageSchema>
 export type OrderFile = z.infer<typeof orderFileSchema>
 export type Payment = z.infer<typeof paymentSchema>
 export type Invoice = z.infer<typeof invoiceSchema>
+export type InvoiceDetail = z.infer<typeof invoiceDetailSchema>
+export type InvoiceItem = z.infer<typeof invoiceItemSchema>
+export type AdminInvoice = z.infer<typeof adminInvoiceSchema>
+export type SellerInfo = z.infer<typeof sellerInfoSchema>
+export type InvoiceCreateInput = z.infer<typeof invoiceCreateSchema>
+export type InvoiceListQuery = z.infer<typeof invoiceListQuerySchema>
 export type Contract = z.infer<typeof contractSchema>
+export type ContractDetail = z.infer<typeof contractDetailSchema>
+export type ContractEvent = z.infer<typeof contractEventSchema>
+export type ContractListItem = z.infer<typeof contractListItemSchema>
+export type ContractCreateInput = z.infer<typeof contractCreateSchema>
+export type ContractUpdateInput = z.infer<typeof contractUpdateSchema>
+export type ContractSignOtpRequestInput = z.infer<typeof contractSignOtpRequestSchema>
+export type ContractSignOtpResponse = z.infer<typeof contractSignOtpResponseSchema>
+export type ContractVerifyResponse = z.infer<typeof contractVerifyResponseSchema>
+export type ContractSignConfirmInput = z.infer<typeof contractSignConfirmSchema>
+export type ContractListQuery = z.infer<typeof contractListQuerySchema>
 export type PresignUploadInput = z.infer<typeof presignUploadSchema>
 export type PresignUploadResponse = z.infer<typeof presignUploadResponseSchema>
 export type FileDownloadResponse = z.infer<typeof fileDownloadResponseSchema>
@@ -706,8 +979,10 @@ export type Service = z.infer<typeof serviceSchema>
 export type Question = z.infer<typeof questionSchema>
 export type Plan = z.infer<typeof planSchema>
 export type Catalog = z.infer<typeof catalogResponseSchema>
+export type ServiceCreateInput = z.infer<typeof serviceCreateSchema>
 export type ServiceUpdateInput = z.infer<typeof serviceUpdateSchema>
 export type ServicePricingUpdateInput = z.infer<typeof servicePricingUpdateSchema>
+export type PlanCreateInput = z.infer<typeof planCreateSchema>
 export type PlanUpdateInput = z.infer<typeof planUpdateSchema>
 export type QuestionCreateInput = z.infer<typeof questionCreateSchema>
 export type QuestionUpdateInput = z.infer<typeof questionUpdateSchema>
@@ -726,3 +1001,7 @@ export type OtpRequestResponse = z.infer<typeof otpRequestResponseSchema>
 export type OtpVerifyResponse = z.infer<typeof otpVerifyResponseSchema>
 export type HealthResponse = z.infer<typeof healthResponseSchema>
 export type ErrorResponse = z.infer<typeof errorResponseSchema>
+export type AssistantLink = z.infer<typeof assistantLinkSchema>
+export type AssistantMessage = z.infer<typeof assistantMessageSchema>
+export type AssistantChatRequest = z.infer<typeof assistantChatRequestSchema>
+export type AssistantChatResponse = z.infer<typeof assistantChatResponseSchema>

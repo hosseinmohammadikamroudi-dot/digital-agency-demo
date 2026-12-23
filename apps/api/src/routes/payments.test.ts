@@ -136,7 +136,9 @@ describe('Zarinpal payment flow', () => {
       status: 'paid',
       amount: order.total,
     })
-    expect(paidOrder.invoices[0].number).toMatch(new RegExp(`^INV-${order.code}-`))
+    expect(paidOrder.invoices[0].number).toMatch(/^INV-\d{4}-\d{4}$/)
+    expect(paidOrder.invoices[0]).toMatchObject({ taxRate: 10 })
+    expect(paidOrder.invoices[0].subtotal + paidOrder.invoices[0].taxAmount).toBe(paidOrder.invoices[0].amount)
     expect(paidOrder.messages.some((message: { body: string }) => message.body.includes('REF-100'))).toBe(true)
 
     const repeated = await app.inject({

@@ -22,6 +22,7 @@ export function toPricingServices(services: readonly Service[]): ServicePricing[
       description: service.description,
       basePrice: service.basePrice,
       billing: service.billing,
+      pricingMode: service.pricingMode,
       active: service.active,
     }))
 }
@@ -35,6 +36,7 @@ export function toPricingQuestions(questions: readonly Question[]): PricingQuest
       label: question.label,
       type: question.type,
       options: [...question.options],
+      ...(Object.keys(question.optionImpacts).length > 0 ? { optionImpacts: { ...question.optionImpacts } } : {}),
       ...(question.min !== null ? { min: question.min } : {}),
       ...(question.max !== null ? { max: question.max } : {}),
       ...(question.defaultValue !== null ? { defaultValue: question.defaultValue } : {}),

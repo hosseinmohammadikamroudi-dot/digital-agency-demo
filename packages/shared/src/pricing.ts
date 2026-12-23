@@ -1,16 +1,21 @@
-export type ServiceId = 'web-design' | 'ui-ux' | 'seo' | 'content' | 'marketing' | 'support' | 'training'
+export type ServiceId = string
+export type PlanSlug = string
 
-export const SERVICE_IDS: readonly ServiceId[] = [
-  'web-design',
-  'ui-ux',
-  'seo',
-  'content',
-  'marketing',
-  'support',
-  'training',
-]
+export const LEGACY_SERVICE_IDS = ['web-design', 'ui-ux', 'seo', 'content', 'marketing', 'support', 'training'] as const
+export type LegacyServiceId = (typeof LEGACY_SERVICE_IDS)[number]
+
+/** @deprecated Kept for backwards compatibility; the catalog now supports dynamic service ids. */
+export const SERVICE_IDS: readonly ServiceId[] = LEGACY_SERVICE_IDS
+
+export const CATALOG_KEY_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
+
+export function isCatalogKey(value: unknown): value is string {
+  return typeof value === 'string' && value.length >= 2 && value.length <= 60 && CATALOG_KEY_PATTERN.test(value)
+}
 
 export type ServiceBilling = 'project' | 'monthly'
+export type ServicePricingMode = 'legacy' | 'generic'
+export type OptionImpacts = Record<string, number>
 
 export type ServicePricing = {
   id: ServiceId
@@ -20,6 +25,7 @@ export type ServicePricing = {
   description: string
   basePrice: number
   billing: ServiceBilling
+  pricingMode?: ServicePricingMode
   active: boolean
 }
 
@@ -32,6 +38,7 @@ export const DEFAULT_SERVICES: ServicePricing[] = [
     description: 'طراحی اختصاصی و پیاده‌سازی وب‌سایت',
     basePrice: 18_000_000,
     billing: 'project',
+    pricingMode: 'legacy',
     active: true,
   },
   {
@@ -42,6 +49,7 @@ export const DEFAULT_SERVICES: ServicePricing[] = [
     description: 'تحقیق، تجربه کاربری و طراحی رابط',
     basePrice: 9_000_000,
     billing: 'project',
+    pricingMode: 'legacy',
     active: true,
   },
   {
@@ -52,6 +60,7 @@ export const DEFAULT_SERVICES: ServicePricing[] = [
     description: 'بهینه‌سازی فنی، داخلی و استراتژی محتوا',
     basePrice: 6_500_000,
     billing: 'monthly',
+    pricingMode: 'legacy',
     active: true,
   },
   {
@@ -62,6 +71,7 @@ export const DEFAULT_SERVICES: ServicePricing[] = [
     description: 'تولید و بارگذاری محتوای متنی',
     basePrice: 1_800_000,
     billing: 'monthly',
+    pricingMode: 'legacy',
     active: true,
   },
   {
@@ -72,6 +82,7 @@ export const DEFAULT_SERVICES: ServicePricing[] = [
     description: 'مدیریت کمپین و کانال‌های بازاریابی',
     basePrice: 7_500_000,
     billing: 'monthly',
+    pricingMode: 'legacy',
     active: true,
   },
   {
@@ -82,6 +93,7 @@ export const DEFAULT_SERVICES: ServicePricing[] = [
     description: 'نگهداری فنی و پشتیبانی محتوایی',
     basePrice: 2_500_000,
     billing: 'monthly',
+    pricingMode: 'legacy',
     active: true,
   },
   {
@@ -92,6 +104,7 @@ export const DEFAULT_SERVICES: ServicePricing[] = [
     description: 'جلسات آموزش و انتقال دانش',
     basePrice: 1_200_000,
     billing: 'project',
+    pricingMode: 'legacy',
     active: true,
   },
 ]
@@ -109,6 +122,8 @@ export type PricingQuestion = {
   defaultValue?: string | number | boolean
   /** For numeric custom questions: amount in toman added per unit of the answer. */
   priceImpact?: number
+  /** For select questions: amount in toman added when a specific option is chosen. */
+  optionImpacts?: OptionImpacts
   required: boolean
   active: boolean
 }
@@ -358,11 +373,12 @@ export const EXTRAS: PricingExtra[] = [
   { id: 'priority', label: 'اولویت زمانی بالاتر', price: 0, manualQuote: true },
 ]
 
-export type PlanSlug = 'essential' | 'professional' | 'enterprise'
-
 export const DEFAULT_PLAN: PlanSlug = 'professional'
 
-export const PLAN_PRICING: Record<PlanSlug, { slug: PlanSlug; name: string; multiplier: number; note: string }> = {
+export const LEGACY_PLAN_SLUGS = ['essential', 'professional', 'enterprise'] as const
+export type LegacyPlanSlug = (typeof LEGACY_PLAN_SLUGS)[number]
+
+export const PLAN_PRICING: Record<string, { slug: PlanSlug; name: string; multiplier: number; note: string }> = {
   essential: {
     slug: 'essential',
     name: 'پایه',
@@ -383,14 +399,14 @@ export const PLAN_PRICING: Record<PlanSlug, { slug: PlanSlug; name: string; mult
   },
 }
 
-export const PLAN_SLUGS = Object.keys(PLAN_PRICING) as PlanSlug[]
+export const PLAN_SLUGS: readonly PlanSlug[] = LEGACY_PLAN_SLUGS
 
 export function isServiceId(value: unknown): value is ServiceId {
-  return typeof value === 'string' && (SERVICE_IDS as readonly string[]).includes(value)
+  return isCatalogKey(value)
 }
 
 export function isPlanSlug(value: unknown): value is PlanSlug {
-  return typeof value === 'string' && Object.prototype.hasOwnProperty.call(PLAN_PRICING, value)
+  return isCatalogKey(value)
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -423,6 +439,10 @@ export function getEffectiveServices(stored: unknown): ServicePricing[] {
           : service.description,
       basePrice: nonNegativeNumber(override.basePrice, service.basePrice),
       billing: override.billing === 'monthly' || override.billing === 'project' ? override.billing : service.billing,
+      pricingMode:
+        override.pricingMode === 'generic' || override.pricingMode === 'legacy'
+          ? override.pricingMode
+          : (service.pricingMode ?? 'legacy'),
       active: typeof override.active === 'boolean' ? override.active : service.active,
     }
   })
@@ -440,6 +460,14 @@ function normalizeCustomQuestion(item: Record<string, unknown>): PricingQuestion
     type === 'select' && Array.isArray(item.options)
       ? item.options.filter((option): option is string => typeof option === 'string' && option.trim().length > 0)
       : []
+  const optionImpacts: OptionImpacts = {}
+  if (type === 'select' && isRecord(item.optionImpacts)) {
+    for (const [option, impact] of Object.entries(item.optionImpacts)) {
+      if (typeof impact === 'number' && Number.isFinite(impact) && impact !== 0) {
+        optionImpacts[option] = impact
+      }
+    }
+  }
   return {
     id: item.id,
     serviceId: item.serviceId,
@@ -461,6 +489,7 @@ function normalizeCustomQuestion(item: Record<string, unknown>): PricingQuestion
       item.priceImpact > 0
         ? item.priceImpact
         : undefined,
+    ...(Object.keys(optionImpacts).length > 0 ? { optionImpacts } : {}),
     required: item.required === true,
     active: item.active !== false,
   }
@@ -578,7 +607,10 @@ function getOptionAnswer(answers: AnswerMap, serviceId: ServiceId, questionId: s
 function getServiceAmount(service: ServicePricing, answers: AnswerMap, questions: readonly PricingQuestion[]): number {
   const id = service.id
   let amount = service.basePrice
-  if (id === 'web-design') {
+  const pricingMode =
+    service.pricingMode ??
+    (defaultServicesById.has(id) ? (defaultServicesById.get(id)?.pricingMode ?? 'legacy') : 'generic')
+  if (pricingMode === 'legacy' && id === 'web-design') {
     const pageCount = getNumberAnswer(answers, id, 'pageCount', 5)
     const complexity = getOptionAnswer(answers, id, 'complexity', 'پایه')
     const roles = getOptionAnswer(answers, id, 'roles', 'فقط مدیر')
@@ -586,32 +618,44 @@ function getServiceAmount(service: ServicePricing, answers: AnswerMap, questions
     amount += complexity === 'پیشرفته' ? 12_000_000 : complexity === 'متوسط' ? 5_000_000 : 0
     amount += roles === 'چند نقش با دسترسی متفاوت' ? 6_500_000 : 0
   }
-  if (id === 'ui-ux') {
+  if (pricingMode === 'legacy' && id === 'ui-ux') {
     const screenCount = getNumberAnswer(answers, id, 'screenCount', 5)
     const prototype = getOptionAnswer(answers, id, 'prototype', 'نیاز ندارم')
     amount += Math.max(0, screenCount - 5) * 420_000
     amount += prototype === 'پروتوتایپ کامل' ? 3_500_000 : prototype === 'نمونه اولیه ساده' ? 1_500_000 : 0
   }
-  if (id === 'seo') {
+  if (pricingMode === 'legacy' && id === 'seo') {
     const scope = getOptionAnswer(answers, id, 'seoScope', 'محلی')
     amount *= scope === 'رقابت بالا یا چندمنطقه‌ای' ? 1.8 : scope === 'ملی' ? 1.35 : 1
   }
-  if (id === 'content') {
+  if (pricingMode === 'legacy' && id === 'content') {
     amount *= Math.max(1, getNumberAnswer(answers, id, 'contentCount', 4))
   }
-  if (id === 'marketing') {
+  if (pricingMode === 'legacy' && id === 'marketing') {
     const channels = getOptionAnswer(answers, id, 'channels', 'شبکه‌های اجتماعی')
     amount *= channels === 'ترکیبی' ? 1.8 : 1.25
   }
-  if (id === 'support') {
+  if (pricingMode === 'legacy' && id === 'support') {
     const level = getOptionAnswer(answers, id, 'supportLevel', 'پایه')
     amount *= level === 'ویژه' ? 2 : level === 'استاندارد' ? 1.4 : 1
   }
-  if (id === 'training') {
+  if (pricingMode === 'legacy' && id === 'training') {
     amount *= Math.max(1, getNumberAnswer(answers, id, 'trainingSessions', 2))
   }
   for (const question of questions) {
-    if (question.serviceId !== id || !question.active || question.type !== 'number' || !question.priceImpact) continue
+    if (question.serviceId !== id || !question.active) continue
+    if (question.type === 'select' && question.optionImpacts) {
+      const selected = optionAnswer(
+        answers[id]?.[question.id],
+        typeof question.defaultValue === 'string' ? question.defaultValue : (question.options[0] ?? ''),
+      )
+      const impact = question.optionImpacts[selected]
+      if (typeof impact === 'number' && Number.isFinite(impact)) {
+        amount += impact
+      }
+      continue
+    }
+    if (question.type !== 'number' || !question.priceImpact) continue
     const fallback = typeof question.defaultValue === 'number' ? question.defaultValue : (question.min ?? 0)
     amount += Math.max(0, numericAnswer(answers[id]?.[question.id], fallback)) * question.priceImpact
   }
@@ -704,7 +748,7 @@ export function calculateQuote(input: QuoteCalculationInput): Quote {
   return {
     items,
     extras,
-    plan: planSlug,
+    plan: planPricing.slug,
     planLabel: planPricing.name,
     planMultiplier: planPricing.multiplier,
     serviceTotal,

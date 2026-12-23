@@ -1,9 +1,12 @@
 import { randomUUID } from 'node:crypto'
 import {
   DEFAULT_QUESTIONS,
+  LEGACY_PLAN_SLUGS,
+  LEGACY_SERVICE_IDS,
   calculateQuote,
   quoteToLineItems,
   resolveAnswers,
+  type PlanCreateInput,
   type PlanSlug,
   type PlanUpdateInput,
   type PricingQuestion,
@@ -11,6 +14,7 @@ import {
   type QuestionUpdateInput,
   type Quote,
   type QuoteLineItem,
+  type ServiceCreateInput,
   type ServiceId,
   type ServicePricing,
   type ServiceUpdateInput,
@@ -18,8 +22,17 @@ import {
 import { asc, eq, ne, sql } from 'drizzle-orm'
 import type { z } from 'zod'
 import type { Database } from '../db/client'
-import { plans, serviceQuestions, services, type PlanRow, type QuestionRow, type ServiceRow } from '../db/schema'
-import { BadRequestError, NotFoundError } from '../lib/errors'
+import {
+  estimates,
+  orders,
+  plans,
+  serviceQuestions,
+  services,
+  type PlanRow,
+  type QuestionRow,
+  type ServiceRow,
+} from '../db/schema'
+import { BadRequestError, ConflictError, NotFoundError } from '../lib/errors'
 import type { planSchema, questionSchema, serviceSchema } from '@agency/shared'
 
 export type ServiceDto = z.infer<typeof serviceSchema>
@@ -41,8 +54,16 @@ function toServiceDto(row: ServiceRow): ServiceDto {
     shortLabel: row.shortLabel,
     category: row.category,
     description: row.description,
+    tagline: row.tagline,
+    longDescription: row.longDescription,
+    features: Array.isArray(row.features) ? row.features : [],
+    icon: row.icon,
+    seoTitle: row.seoTitle,
+    seoDescription: row.seoDescription,
+    seoKeywords: Array.isArray(row.seoKeywords) ? row.seoKeywords : [],
     basePrice: Number(row.basePrice),
     billing: row.billing,
+    pricingMode: row.pricingMode,
     active: row.active,
     sortOrder: row.sortOrder,
   }
@@ -55,6 +76,10 @@ function toQuestionDto(row: QuestionRow): QuestionDto {
     label: row.label,
     type: row.type,
     options: Array.isArray(row.options) ? row.options : [],
+    optionImpacts:
+      row.optionImpacts && typeof row.optionImpacts === 'object' && !Array.isArray(row.optionImpacts)
+        ? (row.optionImpacts as Record<string, number>)
+        : {},
     min: row.min,
     max: row.max,
     defaultValue: row.defaultValue ?? null,
@@ -89,6 +114,7 @@ function toPricingService(service: ServiceDto): ServicePricing {
     description: service.description,
     basePrice: service.basePrice,
     billing: service.billing,
+    pricingMode: service.pricingMode,
     active: service.active,
   }
 }
@@ -100,6 +126,7 @@ function toPricingQuestion(question: QuestionDto): PricingQuestion {
     label: question.label,
     type: question.type,
     options: question.options,
+    ...(Object.keys(question.optionImpacts).length > 0 ? { optionImpacts: question.optionImpacts } : {}),
     ...(question.min !== null ? { min: question.min } : {}),
     ...(question.max !== null ? { max: question.max } : {}),
     ...(question.defaultValue !== null ? { defaultValue: question.defaultValue } : {}),
@@ -139,10 +166,160 @@ export async function getAdminCatalog(db: Database): Promise<CatalogDto> {
   }
 }
 
+function slugifyCatalogKey(value: string): string {
+  return value
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 60)
+}
+
+function isValidCatalogKey(value: string): boolean {
+  return value.length >= 2 && value.length <= 60 && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(value)
+}
+
+function isLegacyServiceId(id: string): boolean {
+  return (LEGACY_SERVICE_IDS as readonly string[]).includes(id)
+}
+
+function isLegacyPlanSlug(slug: string): boolean {
+  return (LEGACY_PLAN_SLUGS as readonly string[]).includes(slug)
+}
+
+function isUniqueViolation(error: unknown): boolean {
+  return (
+    typeof error === 'object' && error !== null && 'code' in error && (error as { code?: unknown }).code === '23505'
+  )
+}
+
+async function nextServiceSortOrder(db: Database): Promise<number> {
+  const [row] = await db.select({ max: sql<number>`coalesce(max(${services.sortOrder}), -1)` }).from(services)
+  return Number(row?.max ?? -1) + 1
+}
+
+async function nextPlanSortOrder(db: Database): Promise<number> {
+  const [row] = await db.select({ max: sql<number>`coalesce(max(${plans.sortOrder}), -1)` }).from(plans)
+  return Number(row?.max ?? -1) + 1
+}
+
+async function hasOtherActiveService(db: Database, excludeId: string): Promise<boolean> {
+  const [row] = await db
+    .select({ id: services.id })
+    .from(services)
+    .where(sql`${services.active} = true and ${services.id} <> ${excludeId}`)
+    .limit(1)
+  return Boolean(row)
+}
+
+async function hasOtherActivePlan(db: Database, excludeSlug: string): Promise<boolean> {
+  const [row] = await db
+    .select({ slug: plans.slug })
+    .from(plans)
+    .where(sql`${plans.active} = true and ${plans.slug} <> ${excludeSlug}`)
+    .limit(1)
+  return Boolean(row)
+}
+
+export async function createService(db: Database, input: ServiceCreateInput): Promise<ServiceDto> {
+  let id = input.id
+  if (id) {
+    const [existing] = await db.select({ id: services.id }).from(services).where(eq(services.id, id)).limit(1)
+    if (existing) {
+      throw new ConflictError('service_exists', 'خدمتی با این شناسه از قبل وجود دارد.')
+    }
+  } else {
+    const candidate = slugifyCatalogKey(input.shortLabel || input.label)
+    if (isValidCatalogKey(candidate)) {
+      const [existing] = await db.select({ id: services.id }).from(services).where(eq(services.id, candidate)).limit(1)
+      if (!existing) id = candidate
+    }
+    if (!id) id = `service-${randomUUID().slice(0, 8)}`
+  }
+
+  const sortOrder = input.sortOrder ?? (await nextServiceSortOrder(db))
+  const now = new Date()
+  try {
+    const [created] = await db
+      .insert(services)
+      .values({
+        id,
+        label: input.label,
+        shortLabel: input.shortLabel,
+        category: input.category,
+        description: input.description,
+        tagline: input.tagline || input.description,
+        longDescription: input.longDescription,
+        features: input.features,
+        icon: input.icon,
+        seoTitle: input.seoTitle || input.label,
+        seoDescription: input.seoDescription || input.description,
+        seoKeywords: input.seoKeywords,
+        basePrice: input.basePrice,
+        billing: input.billing,
+        pricingMode: input.pricingMode,
+        active: input.active,
+        sortOrder,
+        createdAt: now,
+        updatedAt: now,
+      })
+      .returning()
+    return toServiceDto(created)
+  } catch (error) {
+    if (isUniqueViolation(error)) {
+      throw new ConflictError('service_exists', 'خدمتی با این شناسه از قبل وجود دارد.')
+    }
+    throw error
+  }
+}
+
+export async function deleteService(db: Database, id: ServiceId): Promise<void> {
+  const [existing] = await db.select().from(services).where(eq(services.id, id)).limit(1)
+  if (!existing) {
+    throw new NotFoundError('خدمت موردنظر پیدا نشد.')
+  }
+  if (isLegacyServiceId(id)) {
+    throw new BadRequestError(
+      'default_service_locked',
+      'خدمات پیش‌فرض قابل حذف نیستند؛ برای حذف از کاتالوگ آن‌ها را غیرفعال کنید.',
+    )
+  }
+  if (existing.active && !(await hasOtherActiveService(db, id))) {
+    throw new BadRequestError('last_active_service', 'حداقل یک خدمت باید فعال بماند.')
+  }
+
+  const [usedInOrders] = await db
+    .select({ id: orders.id })
+    .from(orders)
+    .where(sql`${orders.services} @> ${JSON.stringify([id])}::jsonb`)
+    .limit(1)
+  if (usedInOrders) {
+    throw new ConflictError(
+      'service_in_use',
+      'این خدمت در سفارش‌های ثبت‌شده استفاده شده است؛ به جای حذف، آن را غیرفعال کنید.',
+    )
+  }
+  const [usedInEstimates] = await db
+    .select({ id: estimates.id })
+    .from(estimates)
+    .where(sql`${estimates.selected} @> ${JSON.stringify([id])}::jsonb`)
+    .limit(1)
+  if (usedInEstimates) {
+    throw new ConflictError(
+      'service_in_use',
+      'این خدمت در برآوردهای ذخیره‌شده استفاده شده است؛ به جای حذف، آن را غیرفعال کنید.',
+    )
+  }
+  await db.delete(services).where(eq(services.id, id))
+}
+
 export async function updateService(db: Database, id: ServiceId, input: ServiceUpdateInput): Promise<ServiceDto> {
   const [existing] = await db.select().from(services).where(eq(services.id, id)).limit(1)
   if (!existing) {
     throw new NotFoundError('خدمت موردنظر پیدا نشد.')
+  }
+  if (input.active === false && existing.active && !(await hasOtherActiveService(db, id))) {
+    throw new BadRequestError('last_active_service', 'حداقل یک خدمت باید فعال بماند.')
   }
 
   const updates: Partial<typeof services.$inferInsert> = { updatedAt: new Date() }
@@ -150,7 +327,15 @@ export async function updateService(db: Database, id: ServiceId, input: ServiceU
   if (input.shortLabel !== undefined) updates.shortLabel = input.shortLabel
   if (input.category !== undefined) updates.category = input.category
   if (input.description !== undefined) updates.description = input.description
+  if (input.tagline !== undefined) updates.tagline = input.tagline
+  if (input.longDescription !== undefined) updates.longDescription = input.longDescription
+  if (input.features !== undefined) updates.features = input.features
+  if (input.icon !== undefined) updates.icon = input.icon
+  if (input.seoTitle !== undefined) updates.seoTitle = input.seoTitle
+  if (input.seoDescription !== undefined) updates.seoDescription = input.seoDescription
+  if (input.seoKeywords !== undefined) updates.seoKeywords = input.seoKeywords
   if (input.billing !== undefined) updates.billing = input.billing
+  if (input.pricingMode !== undefined) updates.pricingMode = input.pricingMode
   if (input.active !== undefined) updates.active = input.active
   if (input.sortOrder !== undefined) updates.sortOrder = input.sortOrder
 
@@ -174,6 +359,93 @@ export async function updateServicePricing(
   return toServiceDto(updated)
 }
 
+export async function createPlan(db: Database, input: PlanCreateInput): Promise<PlanDto> {
+  let slug = input.slug
+  if (slug) {
+    const [existing] = await db.select({ slug: plans.slug }).from(plans).where(eq(plans.slug, slug)).limit(1)
+    if (existing) {
+      throw new ConflictError('plan_exists', 'پلنی با این شناسه از قبل وجود دارد.')
+    }
+  } else {
+    const candidate = slugifyCatalogKey(input.english || input.name)
+    if (isValidCatalogKey(candidate)) {
+      const [existing] = await db.select({ slug: plans.slug }).from(plans).where(eq(plans.slug, candidate)).limit(1)
+      if (!existing) slug = candidate
+    }
+    if (!slug) slug = `plan-${randomUUID().slice(0, 8)}`
+  }
+
+  const sortOrder = input.sortOrder ?? (await nextPlanSortOrder(db))
+  const now = new Date()
+  try {
+    const created = await db.transaction(async (tx) => {
+      if (input.featured) {
+        await tx.update(plans).set({ featured: false, updatedAt: now })
+      }
+      const [row] = await tx
+        .insert(plans)
+        .values({
+          slug,
+          name: input.name,
+          english: input.english,
+          description: input.description,
+          multiplier: input.multiplier,
+          featured: input.featured,
+          bestFor: input.bestFor,
+          features: input.features,
+          active: input.active,
+          sortOrder,
+          createdAt: now,
+          updatedAt: now,
+        })
+        .returning()
+      return row
+    })
+    return toPlanDto(created)
+  } catch (error) {
+    if (isUniqueViolation(error)) {
+      throw new ConflictError('plan_exists', 'پلنی با این شناسه از قبل وجود دارد.')
+    }
+    throw error
+  }
+}
+
+export async function deletePlan(db: Database, slug: PlanSlug): Promise<void> {
+  const [existing] = await db.select().from(plans).where(eq(plans.slug, slug)).limit(1)
+  if (!existing) {
+    throw new NotFoundError('پلن موردنظر پیدا نشد.')
+  }
+  if (isLegacyPlanSlug(slug)) {
+    throw new BadRequestError(
+      'default_plan_locked',
+      'پلن‌های پیش‌فرض قابل حذف نیستند؛ برای حذف از کاتالوگ آن‌ها را غیرفعال کنید.',
+    )
+  }
+  if (existing.active && !(await hasOtherActivePlan(db, slug))) {
+    throw new BadRequestError('last_active_plan', 'حداقل یک پلن باید فعال بماند.')
+  }
+
+  const [usedInOrders] = await db.select({ id: orders.id }).from(orders).where(eq(orders.planSlug, slug)).limit(1)
+  if (usedInOrders) {
+    throw new ConflictError(
+      'plan_in_use',
+      'این پلن در سفارش‌های ثبت‌شده استفاده شده است؛ به جای حذف، آن را غیرفعال کنید.',
+    )
+  }
+  const [usedInEstimates] = await db
+    .select({ id: estimates.id })
+    .from(estimates)
+    .where(eq(estimates.planSlug, slug))
+    .limit(1)
+  if (usedInEstimates) {
+    throw new ConflictError(
+      'plan_in_use',
+      'این پلن در برآوردهای ذخیره‌شده استفاده شده است؛ به جای حذف، آن را غیرفعال کنید.',
+    )
+  }
+  await db.delete(plans).where(eq(plans.slug, slug))
+}
+
 export async function updatePlan(db: Database, slug: PlanSlug, input: PlanUpdateInput): Promise<PlanDto> {
   const [existing] = await db.select().from(plans).where(eq(plans.slug, slug)).limit(1)
   if (!existing) {
@@ -181,14 +453,8 @@ export async function updatePlan(db: Database, slug: PlanSlug, input: PlanUpdate
   }
 
   const now = new Date()
-  if (input.active === false) {
-    const activeOthers = await db
-      .select({ slug: plans.slug })
-      .from(plans)
-      .where(sql`${plans.active} = true and ${plans.slug} <> ${slug}`)
-    if (activeOthers.length === 0) {
-      throw new BadRequestError('last_active_plan', 'حداقل یک پلن باید فعال بماند.')
-    }
+  if (input.active === false && existing.active && !(await hasOtherActivePlan(db, slug))) {
+    throw new BadRequestError('last_active_plan', 'حداقل یک پلن باید فعال بماند.')
   }
 
   if (input.featured === true) {
@@ -208,6 +474,27 @@ export async function updatePlan(db: Database, slug: PlanSlug, input: PlanUpdate
 
   const [updated] = await db.update(plans).set(updates).where(eq(plans.slug, slug)).returning()
   return toPlanDto(updated)
+}
+
+function normalizeOptionImpacts(
+  type: QuestionDto['type'],
+  options: string[],
+  impacts: Record<string, number>,
+): Record<string, number> {
+  if (type !== 'select') return {}
+  const allowed = new Set(options)
+  const normalized: Record<string, number> = {}
+  for (const [option, impact] of Object.entries(impacts)) {
+    if (!allowed.has(option)) {
+      throw new BadRequestError(
+        'question_option_impact_invalid',
+        'گزینه‌های اثر قیمتی باید از میان گزینه‌های همین پرسش باشند.',
+      )
+    }
+    if (!Number.isFinite(impact) || impact === 0) continue
+    normalized[option] = impact
+  }
+  return normalized
 }
 
 function validateQuestionShape(
@@ -231,6 +518,7 @@ export async function createQuestion(db: Database, input: QuestionCreateInput): 
   }
 
   const options = input.type === 'select' ? input.options : []
+  const optionImpacts = normalizeOptionImpacts(input.type, options, input.optionImpacts)
   const min = input.type === 'number' ? (input.min ?? null) : null
   const max = input.type === 'number' ? (input.max ?? null) : null
   const priceImpact = input.type === 'number' ? (input.priceImpact ?? null) : null
@@ -252,6 +540,7 @@ export async function createQuestion(db: Database, input: QuestionCreateInput): 
       label: input.label,
       type: input.type,
       options,
+      optionImpacts,
       min,
       max,
       defaultValue: input.defaultValue ?? null,
@@ -272,6 +561,8 @@ export async function updateQuestion(db: Database, id: string, input: QuestionUp
 
   const type = input.type ?? existing.type
   const options = type === 'select' ? (input.options ?? existing.options) : []
+  const rawImpacts = input.optionImpacts !== undefined ? input.optionImpacts : (existing.optionImpacts ?? {})
+  const optionImpacts = normalizeOptionImpacts(type, options, rawImpacts)
   const min = type === 'number' ? (input.min !== undefined ? input.min : existing.min) : null
   const max = type === 'number' ? (input.max !== undefined ? input.max : existing.max) : null
   const priceImpact =
@@ -282,6 +573,7 @@ export async function updateQuestion(db: Database, id: string, input: QuestionUp
     updatedAt: new Date(),
     type,
     options,
+    optionImpacts,
     min,
     max,
     priceImpact,

@@ -7,11 +7,13 @@ import {
   BriefcaseBusiness,
   CircleDollarSign,
   ClipboardList,
+  FileCheck2,
   FolderOpen,
   LayoutDashboard,
   LockKeyhole,
   LogOut,
   Moon,
+  Receipt,
   RefreshCw,
   Settings,
   ShieldAlert,
@@ -31,8 +33,10 @@ import { useCatalog } from '../hooks/useCatalog'
 import { useConfirmPayment, useOrders, useUpdateOrderStatus } from '../hooks/useOrders'
 import { toApiError } from '../lib/api/client'
 import ContentPage from './admin/ContentPage'
+import ContractsPage from './admin/ContractsPage'
 import CustomersPage from './admin/CustomersPage'
 import Dashboard from './admin/Dashboard'
+import InvoicesPage from './admin/InvoicesPage'
 import OrdersPage from './admin/OrdersPage'
 import PricingPage from './admin/PricingPage'
 import ProjectsPage from './admin/ProjectsPage'
@@ -54,6 +58,8 @@ const navigation: AdminNavigationItem[] = [
   { href: '/admin/customers', label: 'مشتریان', icon: Users, permissions: ['customers'] },
   { href: '/admin/orders', label: 'سفارش‌ها', icon: ClipboardList, permissions: ['orders'] },
   { href: '/admin/projects', label: 'پروژه‌ها', icon: FolderOpen, permissions: ['projects'] },
+  { href: '/admin/contracts', label: 'قراردادها', icon: FileCheck2, permissions: ['contracts'] },
+  { href: '/admin/invoices', label: 'فاکتورها', icon: Receipt, permissions: ['invoices'] },
   { href: '/admin/services', label: 'خدمات', icon: BriefcaseBusiness, permissions: ['services'] },
   { href: '/admin/pricing', label: 'تعرفه‌ها', icon: CircleDollarSign, permissions: ['pricing'] },
   { href: '/admin/wizard', label: 'فرم‌ساز ویزارد', icon: Sparkles, permissions: ['wizard'] },
@@ -160,6 +166,10 @@ export default function AdminPortal({
         </div>
       </div>
     )
+  } else if (requestedItem.href === '/admin/contracts') {
+    page = <ContractsPage />
+  } else if (requestedItem.href === '/admin/invoices') {
+    page = <InvoicesPage />
   } else if (requestedItem.href === '/admin/services') {
     page = <ServicesPage />
   } else if (requestedItem.href === '/admin/pricing') {

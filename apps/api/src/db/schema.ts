@@ -15,7 +15,7 @@ import {
   uuid,
   varchar,
 } from 'drizzle-orm/pg-core'
-import type { AnswerMap, PlanSlug, Quote, ServiceId } from '@agency/shared'
+import type { AnswerMap, OptionImpacts, PlanSlug, Quote, ServiceId, ServicePricingMode } from '@agency/shared'
 
 export const serviceBillingEnum = pgEnum('service_billing', ['project', 'monthly'])
 export const questionTypeEnum = pgEnum('question_type', ['select', 'number', 'text'])
@@ -36,6 +36,7 @@ export const paymentStatusEnum = pgEnum('payment_status', ['pending', 'paid', 'f
 export const invoiceStatusEnum = pgEnum('invoice_status', ['draft', 'issued', 'paid', 'void'])
 export const contractStatusEnum = pgEnum('contract_status', ['draft', 'pending_signature', 'signed', 'cancelled'])
 export const articleStatusEnum = pgEnum('article_status', ['draft', 'review', 'published', 'archived'])
+export const pricingModeEnum = pgEnum('pricing_mode', ['legacy', 'generic'])
 
 const emptyJsonArray = sql`'[]'::jsonb`
 const emptyJsonObject = sql`'{}'::jsonb`
@@ -66,6 +67,11 @@ export const users = pgTable(
     phone: varchar('phone', { length: 13 }).notNull().unique(),
     fullName: text('full_name'),
     email: text('email'),
+    companyName: text('company_name'),
+    nationalId: varchar('national_id', { length: 20 }),
+    economicCode: varchar('economic_code', { length: 20 }),
+    billingAddress: text('billing_address'),
+    billingPostalCode: varchar('billing_postal_code', { length: 20 }),
     roleId: text('role_id')
       .notNull()
       .default('customer')
@@ -116,8 +122,16 @@ export const services = pgTable('services', {
   shortLabel: text('short_label').notNull(),
   category: text('category').notNull(),
   description: text('description').notNull().default(''),
+  tagline: text('tagline').notNull().default(''),
+  longDescription: text('long_description').notNull().default(''),
+  features: jsonb('features').$type<string[]>().notNull().default(emptyJsonArray),
+  icon: text('icon').notNull().default(''),
+  seoTitle: text('seo_title').notNull().default(''),
+  seoDescription: text('seo_description').notNull().default(''),
+  seoKeywords: jsonb('seo_keywords').$type<string[]>().notNull().default(emptyJsonArray),
   basePrice: bigint('base_price', { mode: 'number' }).notNull(),
   billing: serviceBillingEnum('billing').notNull().default('project'),
+  pricingMode: pricingModeEnum('pricing_mode').$type<ServicePricingMode>().notNull().default('legacy'),
   active: boolean('active').notNull().default(true),
   sortOrder: integer('sort_order').notNull().default(0),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
@@ -134,6 +148,7 @@ export const serviceQuestions = pgTable(
     label: text('label').notNull(),
     type: questionTypeEnum('type').notNull(),
     options: jsonb('options').$type<string[]>().notNull().default(emptyJsonArray),
+    optionImpacts: jsonb('option_impacts').$type<OptionImpacts>().notNull().default(emptyJsonObject),
     min: integer('min'),
     max: integer('max'),
     defaultValue: jsonb('default_value').$type<string | number | boolean>(),
@@ -327,13 +342,60 @@ export const invoices = pgTable(
       .references(() => orders.id, { onDelete: 'cascade' }),
     number: text('number').notNull().unique(),
     amount: bigint('amount', { mode: 'number' }).notNull(),
+    subtotal: bigint('subtotal', { mode: 'number' }).notNull().default(0),
+    taxRate: doublePrecision('tax_rate').notNull().default(10),
+    taxAmount: bigint('tax_amount', { mode: 'number' }).notNull().default(0),
+    buyerName: text('buyer_name').notNull().default(''),
+    buyerPhone: varchar('buyer_phone', { length: 13 }).notNull().default(''),
+    buyerEmail: text('buyer_email'),
+    buyerAddress: text('buyer_address').notNull().default(''),
+    buyerNationalId: varchar('buyer_national_id', { length: 20 }),
+    buyerEconomicCode: varchar('buyer_economic_code', { length: 20 }),
+    sellerSnapshot: jsonb('seller_snapshot').$type<Record<string, unknown>>().notNull().default(emptyJsonObject),
+    pdfKey: text('pdf_key'),
+    pdfGeneratedAt: timestamp('pdf_generated_at', { withTimezone: true }),
+    sequenceYear: integer('sequence_year'),
+    sequenceNumber: integer('sequence_number'),
     status: invoiceStatusEnum('status').notNull().default('draft'),
     issuedAt: timestamp('issued_at', { withTimezone: true }),
     dueAt: timestamp('due_at', { withTimezone: true }),
     paidAt: timestamp('paid_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   },
-  (table) => [index('invoices_order_id_idx').on(table.orderId)],
+  (table) => [
+    index('invoices_order_id_idx').on(table.orderId),
+    uniqueIndex('invoices_active_order_idx')
+      .on(table.orderId)
+      .where(sql`${table.status} <> 'void'`),
+  ],
+)
+
+export const invoiceItems = pgTable(
+  'invoice_items',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    invoiceId: uuid('invoice_id')
+      .notNull()
+      .references(() => invoices.id, { onDelete: 'cascade' }),
+    description: text('description').notNull(),
+    quantity: integer('quantity').notNull().default(1),
+    unitPrice: bigint('unit_price', { mode: 'number' }).notNull().default(0),
+    amount: bigint('amount', { mode: 'number' }).notNull(),
+    sortOrder: integer('sort_order').notNull().default(0),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [index('invoice_items_invoice_id_idx').on(table.invoiceId)],
+)
+
+export const invoiceSequences = pgTable(
+  'invoice_sequences',
+  {
+    scope: text('scope').notNull(),
+    year: integer('year').notNull(),
+    lastNumber: integer('last_number').notNull().default(0),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.scope, table.year] })],
 )
 
 export const contracts = pgTable(
@@ -346,11 +408,43 @@ export const contracts = pgTable(
     title: text('title').notNull(),
     status: contractStatusEnum('status').notNull().default('draft'),
     body: text('body'),
+    contentHash: varchar('content_hash', { length: 64 }),
+    snapshot: jsonb('snapshot').$type<Record<string, unknown>>().notNull().default(emptyJsonObject),
+    pdfKey: text('pdf_key'),
+    pdfGeneratedAt: timestamp('pdf_generated_at', { withTimezone: true }),
+    signatureMethod: text('signature_method'),
+    signerName: text('signer_name'),
+    signerPhone: varchar('signer_phone', { length: 13 }),
+    signerIp: varchar('signer_ip', { length: 64 }),
+    signerUserAgent: text('signer_user_agent'),
+    createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
+    sentAt: timestamp('sent_at', { withTimezone: true }),
+    cancelledAt: timestamp('cancelled_at', { withTimezone: true }),
     signedAt: timestamp('signed_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
   },
-  (table) => [index('contracts_order_id_idx').on(table.orderId)],
+  (table) => [
+    index('contracts_order_id_idx').on(table.orderId),
+    index('contracts_content_hash_idx').on(table.contentHash),
+  ],
+)
+
+export const contractEvents = pgTable(
+  'contract_events',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    contractId: uuid('contract_id')
+      .notNull()
+      .references(() => contracts.id, { onDelete: 'cascade' }),
+    type: text('type').notNull(),
+    actorUserId: uuid('actor_user_id').references(() => users.id, { onDelete: 'set null' }),
+    ip: varchar('ip', { length: 64 }),
+    userAgent: text('user_agent'),
+    metadata: jsonb('metadata').$type<Record<string, unknown>>().notNull().default(emptyJsonObject),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [index('contract_events_contract_id_idx').on(table.contractId)],
 )
 
 export const articles = pgTable('articles', {
@@ -376,3 +470,7 @@ export type PlanRow = typeof plans.$inferSelect
 export type EstimateRow = typeof estimates.$inferSelect
 export type OrderRow = typeof orders.$inferSelect
 export type ArticleRow = typeof articles.$inferSelect
+export type InvoiceRow = typeof invoices.$inferSelect
+export type InvoiceItemRow = typeof invoiceItems.$inferSelect
+export type ContractRow = typeof contracts.$inferSelect
+export type ContractEventRow = typeof contractEvents.$inferSelect

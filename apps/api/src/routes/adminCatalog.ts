@@ -2,12 +2,14 @@ import {
   catalogResponseSchema,
   deleteResponseSchema,
   errorResponseSchema,
+  planCreateSchema,
   planResponseSchema,
   planSlugSchema,
   planUpdateSchema,
   questionCreateSchema,
   questionResponseSchema,
   questionUpdateSchema,
+  serviceCreateSchema,
   serviceIdSchema,
   servicePricingUpdateSchema,
   serviceResponseSchema,
@@ -17,8 +19,12 @@ import type { FastifyInstance } from 'fastify'
 import type { ZodTypeProvider } from 'fastify-type-provider-zod'
 import { z } from 'zod'
 import {
+  createPlan,
   createQuestion,
+  createService,
+  deletePlan,
   deleteQuestion,
+  deleteService,
   getAdminCatalog,
   updatePlan,
   updateQuestion,
@@ -49,6 +55,30 @@ export function registerAdminCatalogRoutes(app: FastifyInstance): void {
       },
     },
     async () => getAdminCatalog(app.deps.db),
+  )
+
+  server.post(
+    '/services',
+    {
+      preHandler: app.requirePermission('services'),
+      schema: {
+        tags: ['Admin'],
+        summary: 'ایجاد خدمت جدید در کاتالوگ',
+        security: [{ bearerAuth: [] }],
+        body: serviceCreateSchema,
+        response: {
+          201: serviceResponseSchema,
+          400: errorResponseSchema,
+          401: errorResponseSchema,
+          403: errorResponseSchema,
+          409: errorResponseSchema,
+        },
+      },
+    },
+    async (request, reply) => {
+      const service = await createService(app.deps.db, request.body)
+      return reply.code(201).send({ service })
+    },
   )
 
   server.patch(
@@ -97,6 +127,31 @@ export function registerAdminCatalogRoutes(app: FastifyInstance): void {
     async (request) => ({
       service: await updateServicePricing(app.deps.db, request.params.id, request.body),
     }),
+  )
+
+  server.delete(
+    '/services/:id',
+    {
+      preHandler: app.requirePermission('services'),
+      schema: {
+        tags: ['Admin'],
+        summary: 'حذف خدمت سفارشی بدون سابقه استفاده',
+        security: [{ bearerAuth: [] }],
+        params: serviceParamsSchema,
+        response: {
+          200: deleteResponseSchema,
+          400: errorResponseSchema,
+          401: errorResponseSchema,
+          403: errorResponseSchema,
+          404: errorResponseSchema,
+          409: errorResponseSchema,
+        },
+      },
+    },
+    async (request) => {
+      await deleteService(app.deps.db, request.params.id)
+      return { ok: true as const }
+    },
   )
 
   server.post(
@@ -170,6 +225,30 @@ export function registerAdminCatalogRoutes(app: FastifyInstance): void {
     },
   )
 
+  server.post(
+    '/plans',
+    {
+      preHandler: app.requirePermission('pricing'),
+      schema: {
+        tags: ['Admin'],
+        summary: 'ایجاد پلن جدید و ضریب قیمت',
+        security: [{ bearerAuth: [] }],
+        body: planCreateSchema,
+        response: {
+          201: planResponseSchema,
+          400: errorResponseSchema,
+          401: errorResponseSchema,
+          403: errorResponseSchema,
+          409: errorResponseSchema,
+        },
+      },
+    },
+    async (request, reply) => {
+      const plan = await createPlan(app.deps.db, request.body)
+      return reply.code(201).send({ plan })
+    },
+  )
+
   server.patch(
     '/plans/:slug',
     {
@@ -192,5 +271,30 @@ export function registerAdminCatalogRoutes(app: FastifyInstance): void {
     async (request) => ({
       plan: await updatePlan(app.deps.db, request.params.slug, request.body),
     }),
+  )
+
+  server.delete(
+    '/plans/:slug',
+    {
+      preHandler: app.requirePermission('pricing'),
+      schema: {
+        tags: ['Admin'],
+        summary: 'حذف پلن سفارشی بدون سابقه استفاده',
+        security: [{ bearerAuth: [] }],
+        params: planParamsSchema,
+        response: {
+          200: deleteResponseSchema,
+          400: errorResponseSchema,
+          401: errorResponseSchema,
+          403: errorResponseSchema,
+          404: errorResponseSchema,
+          409: errorResponseSchema,
+        },
+      },
+    },
+    async (request) => {
+      await deletePlan(app.deps.db, request.params.slug)
+      return { ok: true as const }
+    },
   )
 }

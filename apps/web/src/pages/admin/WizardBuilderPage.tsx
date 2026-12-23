@@ -10,6 +10,8 @@ const defaultQuestionIds = new Set(DEFAULT_QUESTIONS.map((question) => question.
 
 type QuestionDraft = {
   label: string
+  optionsText: string
+  optionImpacts: Record<string, string>
   active: boolean
   required: boolean
   priceImpact: string
@@ -18,10 +20,29 @@ type QuestionDraft = {
 function toDraft(question: Question): QuestionDraft {
   return {
     label: question.label,
+    optionsText: question.options.join('، '),
+    optionImpacts: Object.fromEntries(
+      question.options.map((option) => [
+        option,
+        question.optionImpacts[option] === undefined ? '' : String(question.optionImpacts[option]),
+      ]),
+    ),
     active: question.active,
     required: question.required,
     priceImpact: question.priceImpact === null ? '' : String(question.priceImpact),
   }
+}
+
+function parseOptions(value: string): string[] {
+  const seen = new Set<string>()
+  const result: string[] = []
+  for (const item of value.split(/[،,\n]/)) {
+    const option = item.trim()
+    if (!option || seen.has(option)) continue
+    seen.add(option)
+    result.push(option)
+  }
+  return result
 }
 
 function parsePriceImpact(value: string): number | null | 'invalid' {
@@ -32,16 +53,74 @@ function parsePriceImpact(value: string): number | null | 'invalid' {
   return Math.round(amount)
 }
 
-function buildPatch(question: Question, draft: QuestionDraft): QuestionUpdateInput | null {
+function parseOptionImpacts(
+  options: readonly string[],
+  raw: Record<string, string>,
+): Record<string, number> | 'invalid' {
+  const result: Record<string, number> = {}
+  for (const option of options) {
+    const trimmed = (raw[option] ?? '').trim()
+    if (!trimmed) continue
+    const amount = Number(trimmed)
+    if (!Number.isFinite(amount)) return 'invalid'
+    const rounded = Math.round(amount)
+    if (rounded !== 0) result[option] = rounded
+  }
+  return result
+}
+
+function sameNumberRecord(a: Record<string, number>, b: Record<string, number>): boolean {
+  const keysA = Object.keys(a)
+  const keysB = Object.keys(b)
+  if (keysA.length !== keysB.length) return false
+  return keysA.every((key) => a[key] === b[key])
+}
+
+type NormalizedQuestionDraft =
+  | { ok: true; options: string[]; optionImpacts: Record<string, number>; priceImpact: number | null }
+  | { ok: false; error: string }
+
+function normalizeDraft(question: Question, draft: QuestionDraft): NormalizedQuestionDraft {
+  const options = question.type === 'select' ? parseOptions(draft.optionsText) : question.options
+  if (question.type === 'select' && options.length === 0) {
+    return { ok: false, error: 'برای پرسش انتخابی حداقل یک گزینه وارد کنید.' }
+  }
+  if (question.type === 'select') {
+    const optionImpacts = parseOptionImpacts(options, draft.optionImpacts)
+    if (optionImpacts === 'invalid') {
+      return { ok: false, error: 'اثر قیمت گزینه‌ها باید عددی معتبر به تومان باشد.' }
+    }
+    return { ok: true, options, optionImpacts, priceImpact: question.priceImpact }
+  }
+  if (question.type === 'number') {
+    const priceImpact = parsePriceImpact(draft.priceImpact)
+    if (priceImpact === 'invalid') {
+      return { ok: false, error: 'اثر قیمت باید یک عدد صحیح و غیرمنفی به تومان باشد.' }
+    }
+    return { ok: true, options, optionImpacts: {}, priceImpact }
+  }
+  return { ok: true, options, optionImpacts: {}, priceImpact: question.priceImpact }
+}
+
+function buildPatch(
+  question: Question,
+  draft: QuestionDraft,
+  normalized: NormalizedQuestionDraft,
+): QuestionUpdateInput | null {
+  if (!normalized.ok) return null
   const patch: QuestionUpdateInput = {}
   const label = draft.label.trim()
   if (label !== question.label) patch.label = label
   if (draft.active !== question.active) patch.active = draft.active
   if (draft.required !== question.required) patch.required = draft.required
-  if (question.type === 'number') {
-    const impact = parsePriceImpact(draft.priceImpact)
-    if (impact === 'invalid') return null
-    if (impact !== question.priceImpact) patch.priceImpact = impact
+  if (question.type === 'select') {
+    if (normalized.options.join('\n') !== question.options.join('\n')) patch.options = normalized.options
+    if (!sameNumberRecord(normalized.optionImpacts, question.optionImpacts)) {
+      patch.optionImpacts = normalized.optionImpacts
+    }
+  }
+  if (question.type === 'number' && normalized.priceImpact !== question.priceImpact) {
+    patch.priceImpact = normalized.priceImpact
   }
   return Object.keys(patch).length ? patch : null
 }
@@ -65,6 +144,7 @@ export default function WizardBuilderPage() {
   const [serviceId, setServiceId] = useState<ServiceId>('web-design')
   const [type, setType] = useState<Question['type']>('text')
   const [optionsText, setOptionsText] = useState('')
+  const [createOptionImpacts, setCreateOptionImpacts] = useState<Record<string, string>>({})
   const [priceImpact, setPriceImpact] = useState('')
 
   const services = useMemo(() => catalogQuery.data?.services ?? [], [catalogQuery.data])
@@ -72,6 +152,7 @@ export default function WizardBuilderPage() {
   const effectiveServiceId = services.some((service) => service.id === serviceId)
     ? serviceId
     : ((services.find((service) => service.active) ?? services[0])?.id ?? serviceId)
+  const createOptions = type === 'select' ? parseOptions(optionsText) : []
 
   const updateDraft = (question: Question, patch: Partial<QuestionDraft>) => {
     setSavedId(null)
@@ -82,17 +163,23 @@ export default function WizardBuilderPage() {
     }))
   }
 
+  const updateOptionImpact = (question: Question, option: string, value: string) => {
+    const base = drafts[question.id] ?? toDraft(question)
+    updateDraft(question, { optionImpacts: { ...base.optionImpacts, [option]: value } })
+  }
+
   const saveQuestion = async (question: Question) => {
     const draft = drafts[question.id] ?? toDraft(question)
     if (!draft.label.trim()) {
       setError('متن پرسش نمی‌تواند خالی باشد.')
       return
     }
-    if (question.type === 'number' && parsePriceImpact(draft.priceImpact) === 'invalid') {
-      setError('اثر قیمت باید یک عدد صحیح و غیرمنفی به تومان باشد.')
+    const normalized = normalizeDraft(question, draft)
+    if (!normalized.ok) {
+      setError(normalized.error)
       return
     }
-    const patch = buildPatch(question, draft)
+    const patch = buildPatch(question, draft, normalized)
     if (!patch) return
     setError(null)
     setSavedId(null)
@@ -128,14 +215,7 @@ export default function WizardBuilderPage() {
       setError('متن پرسش را وارد کنید.')
       return
     }
-    const options =
-      type === 'select'
-        ? optionsText
-            .split(/[،,]/)
-            .map((item) => item.trim())
-            .filter(Boolean)
-        : []
-    if (type === 'select' && options.length === 0) {
+    if (type === 'select' && createOptions.length === 0) {
       setError('برای پرسش انتخابی حداقل یک گزینه وارد کنید.')
       return
     }
@@ -144,11 +224,17 @@ export default function WizardBuilderPage() {
       setError('اثر قیمت باید یک عدد صحیح و غیرمنفی به تومان باشد.')
       return
     }
+    const optionImpacts = type === 'select' ? parseOptionImpacts(createOptions, createOptionImpacts) : {}
+    if (optionImpacts === 'invalid') {
+      setError('اثر قیمت گزینه‌ها باید عددی معتبر به تومان باشد.')
+      return
+    }
     const input: QuestionCreateInput = {
       serviceId: effectiveServiceId,
       label: label.trim(),
       type,
-      options,
+      options: createOptions,
+      optionImpacts: type === 'select' ? optionImpacts : {},
       required: false,
       active: true,
       ...(type === 'number' && impact !== null ? { priceImpact: impact } : {}),
@@ -159,6 +245,7 @@ export default function WizardBuilderPage() {
       setSavedId(created.question.id)
       setLabel('')
       setOptionsText('')
+      setCreateOptionImpacts({})
       setPriceImpact('')
     } catch (createError) {
       setError(toApiError(createError).message)
@@ -274,6 +361,26 @@ export default function WizardBuilderPage() {
               <button className="button button-primary" type="submit" disabled={createQuestion.isPending}>
                 <Plus size={15} /> {createQuestion.isPending ? 'در حال افزودن...' : 'افزودن پرسش'}
               </button>
+              {type === 'select' && createOptions.length > 0 && (
+                <div className="admin-option-impacts admin-create-option-impacts">
+                  <span>اثر قیمت هر گزینه (تومان، اختیاری؛ می‌تواند منفی باشد)</span>
+                  {createOptions.map((option) => (
+                    <label key={option}>
+                      <span>{option}</span>
+                      <input
+                        type="number"
+                        step="100000"
+                        dir="ltr"
+                        value={createOptionImpacts[option] ?? ''}
+                        onChange={(event) =>
+                          setCreateOptionImpacts((current) => ({ ...current, [option]: event.target.value }))
+                        }
+                        placeholder="0"
+                      />
+                    </label>
+                  ))}
+                </div>
+              )}
             </form>
           </section>
           {grouped.length === 0 ? (
@@ -297,7 +404,8 @@ export default function WizardBuilderPage() {
                   {items.map((question) => {
                     const isCustom = !defaultQuestionIds.has(question.id)
                     const draft = drafts[question.id] ?? toDraft(question)
-                    const patch = buildPatch(question, draft)
+                    const normalized = normalizeDraft(question, draft)
+                    const patch = buildPatch(question, draft, normalized)
                     const pending = updateQuestion.isPending && updateQuestion.variables?.id === question.id
                     const deleting = deleteQuestion.isPending && deleteQuestion.variables === question.id
                     return (
@@ -312,10 +420,37 @@ export default function WizardBuilderPage() {
                           <small>
                             {questionTypeLabel(question.type)}
                             {isCustom ? ' · سفارشی' : ' · پیش‌فرض'}
-                            {question.type === 'select' && question.options.length > 0
-                              ? ` · گزینه‌ها: ${question.options.join('، ')}`
-                              : ''}
+                            {question.type === 'select' && !draft.optionsText.trim() ? ' · بدون گزینه' : ''}
                           </small>
+                          {question.type === 'select' && (
+                            <>
+                              <input
+                                className="admin-question-options-input"
+                                value={draft.optionsText}
+                                onChange={(event) => updateDraft(question, { optionsText: event.target.value })}
+                                aria-label={`گزینه‌های پرسش ${question.label}`}
+                                placeholder="گزینه‌ها را با ویرگول جدا کنید"
+                              />
+                              <div className="admin-option-impacts">
+                                <span>اثر قیمت هر گزینه (تومان)</span>
+                                {normalized.ok &&
+                                  normalized.options.map((option) => (
+                                    <label key={option}>
+                                      <span>{option}</span>
+                                      <input
+                                        type="number"
+                                        step="100000"
+                                        dir="ltr"
+                                        value={draft.optionImpacts[option] ?? ''}
+                                        onChange={(event) => updateOptionImpact(question, option, event.target.value)}
+                                        aria-label={`اثر قیمت گزینه ${option} برای ${question.label}`}
+                                        placeholder="0"
+                                      />
+                                    </label>
+                                  ))}
+                              </div>
+                            </>
+                          )}
                         </div>
                         {question.type === 'number' && (
                           <label className="admin-question-impact">
@@ -381,8 +516,8 @@ export default function WizardBuilderPage() {
       <div className="admin-note">
         <Sparkles size={17} />
         <span>
-          پرسش‌های پیش‌فرض قابل حذف نیستند و برای کنار گذاشتن آن‌ها می‌توانید غیرفعالشان کنید. تغییرات هر ردیف با دکمه
-          ذخیره به سرور اعمال می‌شود و پرسش‌های عددی با «اثر قیمت» مشخص‌شده به مبلغ برآورد اضافه می‌شوند.
+          پرسش‌های پیش‌فرض قابل حذف نیستند و برای کنار گذاشتن آن‌ها می‌توانید غیرفعالشان کنید. پرسش‌های عددی با «اثر
+          قیمت هر واحد» و پرسش‌های انتخابی با «اثر قیمت گزینه‌ها» به مبلغ برآورد اضافه می‌شوند.
         </span>
       </div>
     </>

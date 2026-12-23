@@ -36,8 +36,33 @@ export type PaymentStatus = (typeof PAYMENT_STATUSES)[number]
 export const INVOICE_STATUSES = ['draft', 'issued', 'paid', 'void'] as const
 export type InvoiceStatus = (typeof INVOICE_STATUSES)[number]
 
+export const INVOICE_STATUS_LABELS: Record<InvoiceStatus, string> = {
+  draft: 'پیش‌نویس',
+  issued: 'صادرشده',
+  paid: 'پرداخت‌شده',
+  void: 'باطل‌شده',
+}
+
 export const CONTRACT_STATUSES = ['draft', 'pending_signature', 'signed', 'cancelled'] as const
 export type ContractStatus = (typeof CONTRACT_STATUSES)[number]
+
+export const CONTRACT_STATUS_LABELS: Record<ContractStatus, string> = {
+  draft: 'پیش‌نویس',
+  pending_signature: 'در انتظار امضا',
+  signed: 'امضاشده',
+  cancelled: 'لغوشده',
+}
+
+export const CONTRACT_EVENT_TYPES = [
+  'created',
+  'updated',
+  'sent',
+  'otp_requested',
+  'signed',
+  'cancelled',
+  'pdf_generated',
+] as const
+export type ContractEventType = (typeof CONTRACT_EVENT_TYPES)[number]
 
 export const ARTICLE_STATUSES = ['draft', 'review', 'published', 'archived'] as const
 export type ArticleStatus = (typeof ARTICLE_STATUSES)[number]
@@ -51,6 +76,8 @@ export const PERMISSIONS = [
   'pricing',
   'wizard',
   'content',
+  'contracts',
+  'invoices',
   'roles',
   'users',
   'settings',
@@ -66,6 +93,8 @@ export const PERMISSION_LABELS: Record<Permission, string> = {
   pricing: 'تعرفه‌ها',
   wizard: 'فرم‌ساز ویزارد',
   content: 'محتوا',
+  contracts: 'قراردادها',
+  invoices: 'فاکتورها',
   roles: 'نقش‌ها و دسترسی‌ها',
   users: 'کاربران',
   settings: 'تنظیمات',
@@ -124,7 +153,7 @@ export const ROLE_DEFINITIONS: readonly RoleDefinition[] = [
 ]
 
 export type PlanCatalogEntry = {
-  slug: 'essential' | 'professional' | 'enterprise'
+  slug: string
   name: string
   english: string
   multiplier: number

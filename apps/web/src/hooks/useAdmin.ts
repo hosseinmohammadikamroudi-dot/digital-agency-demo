@@ -3,11 +3,13 @@ import type {
   AdminUserUpdateInput,
   ArticleCreateInput,
   ArticleUpdateInput,
+  PlanCreateInput,
   PlanUpdateInput,
   QuestionCreateInput,
   QuestionUpdateInput,
   RoleCreateInput,
   RoleUpdateInput,
+  ServiceCreateInput,
   ServicePricingUpdateInput,
   ServiceUpdateInput,
 } from '@agency/shared'
@@ -39,10 +41,26 @@ export function useAdminCatalog() {
   })
 }
 
+export function useCreateService() {
+  const invalidate = useInvalidateCatalog()
+  return useMutation({
+    mutationFn: (input: ServiceCreateInput) => adminApi.createService(input),
+    onSuccess: invalidate,
+  })
+}
+
 export function useUpdateService() {
   const invalidate = useInvalidateCatalog()
   return useMutation({
     mutationFn: ({ id, input }: { id: string; input: ServiceUpdateInput }) => adminApi.updateService(id, input),
+    onSuccess: invalidate,
+  })
+}
+
+export function useDeleteService() {
+  const invalidate = useInvalidateCatalog()
+  return useMutation({
+    mutationFn: (id: string) => adminApi.deleteService(id),
     onSuccess: invalidate,
   })
 }
@@ -56,10 +74,26 @@ export function useUpdateServicePricing() {
   })
 }
 
+export function useCreatePlan() {
+  const invalidate = useInvalidateCatalog()
+  return useMutation({
+    mutationFn: (input: PlanCreateInput) => adminApi.createPlan(input),
+    onSuccess: invalidate,
+  })
+}
+
 export function useUpdatePlan() {
   const invalidate = useInvalidateCatalog()
   return useMutation({
     mutationFn: ({ slug, input }: { slug: string; input: PlanUpdateInput }) => adminApi.updatePlan(slug, input),
+    onSuccess: invalidate,
+  })
+}
+
+export function useDeletePlan() {
+  const invalidate = useInvalidateCatalog()
+  return useMutation({
+    mutationFn: (slug: string) => adminApi.deletePlan(slug),
     onSuccess: invalidate,
   })
 }

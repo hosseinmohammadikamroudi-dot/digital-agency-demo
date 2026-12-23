@@ -1,3 +1,4 @@
+import { useEffect } from 'react'
 import { ArrowLeft, ArrowUpLeft, BadgeCheck, Check, RefreshCw } from 'lucide-react'
 import { toMarketingService, toMarketingServices } from '../../data/siteContent'
 import { useCatalog } from '../../hooks/useCatalog'
@@ -100,6 +101,22 @@ export function ServicesIndex() {
 
 export function ServiceDetail({ slug }: { slug: string }) {
   const catalogQuery = useCatalog()
+  const configured = catalogQuery.data?.services.find((item) => item.id === slug)
+  const service = configured ? toMarketingService(configured) : null
+
+  useEffect(() => {
+    if (!service) return
+    document.title = `${service.seoTitle} | استودیو دیجیتال`
+    const description = document.querySelector<HTMLMetaElement>('meta[name="description"]')
+    if (description) description.content = service.seoDescription
+    let keywords = document.querySelector<HTMLMetaElement>('meta[name="keywords"]')
+    if (!keywords) {
+      keywords = document.createElement('meta')
+      keywords.name = 'keywords'
+      document.head.appendChild(keywords)
+    }
+    keywords.content = service.seoKeywords.join(', ')
+  }, [service])
 
   if (catalogQuery.isLoading) {
     return (
@@ -139,8 +156,6 @@ export function ServiceDetail({ slug }: { slug: string }) {
     )
   }
 
-  const configured = catalogQuery.data?.services.find((item) => item.id === slug)
-  const service = configured ? toMarketingService(configured) : null
   if (!service) return <NotFoundPage />
   const allServices = toMarketingServices(catalogQuery.data?.services ?? [])
   const related = allServices.filter((item) => service.related.includes(item.id))
