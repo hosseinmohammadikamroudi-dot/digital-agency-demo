@@ -119,30 +119,76 @@ export function toApiError(error: unknown): ApiError {
   return new ApiError(0, 'unknown_error', 'خطای غیرمنتظره رخ داد.')
 }
 
-export type SseHandler = (event: string, data: unknown) => void
+export type SseHandler = (event: string, data: unknown, id?: string) => void
+
+export type ParsedSseBlock = {
+  event: string
+  data: unknown
+  id?: string
+}
 
 /**
- * Sends a JSON request and consumes a Server-Sent Events response stream.
- * Each `event:`/`data:` block is parsed and forwarded to `onEvent`.
+ * Parses a single Server-Sent Events block. Comment-only blocks (`: ping`) return null.
  */
-export async function apiSseRequest(
-  path: string,
-  options: { method?: string; body?: unknown; signal?: AbortSignal; onEvent: SseHandler },
-): Promise<void> {
+export function parseSseBlock(block: string): ParsedSseBlock | null {
+  let event = 'message'
+  let id: string | undefined
+  const dataLines: string[] = []
+  for (const rawLine of block.split(/\r?\n/)) {
+    if (!rawLine || rawLine.startsWith(':')) continue
+    if (rawLine.startsWith('event:')) event = rawLine.slice(6).trim()
+    else if (rawLine.startsWith('data:')) dataLines.push(rawLine.slice(5).trimStart())
+    else if (rawLine.startsWith('id:')) {
+      const value = rawLine.slice(3).trim()
+      if (value) id = value
+    }
+  }
+  if (dataLines.length === 0) return null
+  const rawData = dataLines.join('\n')
+  let data: unknown = rawData
+  try {
+    data = JSON.parse(rawData) as unknown
+  } catch {
+    /* keep raw string */
+  }
+  return id === undefined ? { event, data } : { event, data, id }
+}
+
+export type ApiSseRequestOptions = {
+  method?: 'GET' | 'POST'
+  headers?: Record<string, string>
+  body?: unknown
+  /** Sent as the Last-Event-ID header so the server can replay missed events. */
+  lastEventId?: string | number | null
+  signal?: AbortSignal
+  onEvent: SseHandler
+  skipUnauthorizedHandler?: boolean
+}
+
+/**
+ * Consumes a Server-Sent Events response stream with fetch streaming, so the
+ * session token stays in the Authorization header (never in the URL).
+ */
+export async function apiSseRequest(path: string, options: ApiSseRequestOptions): Promise<void> {
+  const hasBody = options.body !== undefined
   const headers: Record<string, string> = {
     Accept: 'text/event-stream',
-    'Content-Type': 'application/json',
+    ...(hasBody ? { 'Content-Type': 'application/json' } : {}),
+    ...options.headers,
   }
   const token = getToken()
   if (token) headers.Authorization = `Bearer ${token}`
+  if (options.lastEventId !== undefined && options.lastEventId !== null && options.lastEventId !== '') {
+    headers['Last-Event-ID'] = String(options.lastEventId)
+  }
 
   let response: Response
   try {
     response = await fetch(`${API_BASE}${path}`, {
-      method: options.method ?? 'POST',
+      method: options.method ?? 'GET',
       headers,
       signal: options.signal,
-      body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+      body: hasBody ? JSON.stringify(options.body) : undefined,
     })
   } catch (error) {
     if (error instanceof DOMException && error.name === 'AbortError') throw error
@@ -160,7 +206,7 @@ export async function apiSseRequest(
       }
     }
     const error = parseError(payload, response.status)
-    if (response.status === 401) unauthorizedHandler?.()
+    if (response.status === 401 && !options.skipUnauthorizedHandler) unauthorizedHandler?.()
     throw error
   }
   if (!response.body) {
@@ -172,22 +218,8 @@ export async function apiSseRequest(
   let buffer = ''
 
   const flushBlock = (block: string) => {
-    let event = 'message'
-    const dataLines: string[] = []
-    for (const rawLine of block.split(/\r?\n/)) {
-      if (!rawLine || rawLine.startsWith(':')) continue
-      if (rawLine.startsWith('event:')) event = rawLine.slice(6).trim()
-      else if (rawLine.startsWith('data:')) dataLines.push(rawLine.slice(5).trimStart())
-    }
-    if (dataLines.length === 0) return
-    const rawData = dataLines.join('\n')
-    let data: unknown = rawData
-    try {
-      data = JSON.parse(rawData) as unknown
-    } catch {
-      /* keep raw string */
-    }
-    options.onEvent(event, data)
+    const parsed = parseSseBlock(block)
+    if (parsed) options.onEvent(parsed.event, parsed.data, parsed.id)
   }
 
   try {
@@ -209,4 +241,49 @@ export async function apiSseRequest(
   } finally {
     reader.releaseLock()
   }
+}
+
+export type DownloadedFile = {
+  blob: Blob
+  filename: string | null
+}
+
+export async function apiDownload(path: string, fallbackFilename = 'download'): Promise<DownloadedFile> {
+  const headers: Record<string, string> = { Accept: '*/*' }
+  const token = getToken()
+  if (token) headers.Authorization = `Bearer ${token}`
+
+  let response: Response
+  try {
+    response = await fetch(`${API_BASE}${path}`, { method: 'GET', headers })
+  } catch {
+    throw new ApiError(0, 'network_error', 'ارتباط با سرور برقرار نشد. اتصال خود را بررسی و دوباره تلاش کنید.')
+  }
+
+  if (!response.ok) {
+    const text = await response.text()
+    let payload: unknown = null
+    if (text) {
+      try {
+        payload = JSON.parse(text) as unknown
+      } catch {
+        payload = null
+      }
+    }
+    const error = parseError(payload, response.status)
+    if (response.status === 401) unauthorizedHandler?.()
+    throw error
+  }
+
+  const disposition = response.headers.get('content-disposition') ?? ''
+  const utf8Match = disposition.match(/filename\*=UTF-8''([^;]+)/i)
+  const plainMatch = disposition.match(/filename="?([^";]+)"?/i)
+  let filename: string | null = fallbackFilename
+  try {
+    if (utf8Match?.[1]) filename = decodeURIComponent(utf8Match[1])
+    else if (plainMatch?.[1]) filename = plainMatch[1]
+  } catch {
+    filename = fallbackFilename
+  }
+  return { blob: await response.blob(), filename }
 }

@@ -39,6 +39,10 @@ const envSchema = z
     ENABLE_DOCS: booleanFromEnv(true),
     TRUST_PROXY: booleanFromEnv(false),
     SESSION_TTL_DAYS: z.coerce.number().int().min(1).max(365).default(30),
+    REALTIME_ENABLED: booleanFromEnv(true),
+    SSE_HEARTBEAT_SECONDS: z.coerce.number().int().min(5).max(120).default(20),
+    SSE_MAX_CONNECTIONS_PER_USER: z.coerce.number().int().min(1).max(50).default(5),
+    SEO_INDEXING_ENABLED: booleanFromEnv(true),
 
     OTP_TTL_SECONDS: z.coerce.number().int().min(30).max(600).default(120),
     OTP_RESEND_COOLDOWN_SECONDS: z.coerce.number().int().min(10).max(300).default(60),
@@ -85,6 +89,16 @@ const envSchema = z
     PDF_RENDERER: z.enum(['auto', 'chromium', 'none']).default('auto'),
     PDF_CHROMIUM_PATH: optionalString,
     PDF_TIMEOUT_MS: z.coerce.number().int().min(1000).max(120_000).default(30_000),
+    DOCUMENT_JOB_MAX_ATTEMPTS: z.coerce.number().int().min(1).max(20).default(5),
+    DOCUMENT_JOB_POLL_MS: z.coerce.number().int().min(500).max(60_000).default(2000),
+    DOCUMENT_JOB_BACKOFF_SECONDS: z.coerce.number().int().min(1).max(3600).default(30),
+
+    OTP_IP_RATE_LIMIT_MAX: z.coerce.number().int().min(1).max(200).default(20),
+    UPLOAD_RATE_LIMIT_MAX: z.coerce.number().int().min(1).max(200).default(20),
+    VERIFY_RATE_LIMIT_MAX: z.coerce.number().int().min(1).max(500).default(60),
+
+    MOADIAN_ENABLED: booleanFromEnv(false),
+    SIGNATURE_AUTHORITY_ENABLED: booleanFromEnv(false),
 
     AI_BASE_URL: z.string().url().default('https://api.openai.com/v1'),
     AI_MODEL: optionalString,
@@ -133,6 +147,23 @@ const envSchema = z
         code: 'custom',
         path: [value.AI_API_KEY ? 'AI_MODEL' : 'AI_API_KEY'],
         message: 'AI_API_KEY and AI_MODEL must be configured together',
+      })
+    }
+    if (value.NODE_ENV === 'production' && value.CORS_ORIGIN.includes('*')) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['CORS_ORIGIN'],
+        message: 'CORS_ORIGIN wildcard is not allowed in production',
+      })
+    }
+    if (
+      value.NODE_ENV === 'production' &&
+      (value.S3_ACCESS_KEY === 'agency_minio' || value.S3_SECRET_KEY === 'agency_minio_secret')
+    ) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['S3_ACCESS_KEY'],
+        message: 'Default MinIO credentials are not allowed in production',
       })
     }
   })

@@ -1,6 +1,7 @@
 import { sql } from 'drizzle-orm'
 import {
   bigint,
+  bigserial,
   boolean,
   doublePrecision,
   index,
@@ -15,7 +16,18 @@ import {
   uuid,
   varchar,
 } from 'drizzle-orm/pg-core'
-import type { AnswerMap, OptionImpacts, PlanSlug, Quote, ServiceId, ServicePricingMode } from '@agency/shared'
+import type {
+  AnswerMap,
+  NotificationType,
+  OptionImpacts,
+  OrderEventType,
+  PdfStatus,
+  PlanSlug,
+  Quote,
+  RefundStatus,
+  ServiceId,
+  ServicePricingMode,
+} from '@agency/shared'
 
 export const serviceBillingEnum = pgEnum('service_billing', ['project', 'monthly'])
 export const questionTypeEnum = pgEnum('question_type', ['select', 'number', 'text'])
@@ -37,6 +49,7 @@ export const invoiceStatusEnum = pgEnum('invoice_status', ['draft', 'issued', 'p
 export const contractStatusEnum = pgEnum('contract_status', ['draft', 'pending_signature', 'signed', 'cancelled'])
 export const articleStatusEnum = pgEnum('article_status', ['draft', 'review', 'published', 'archived'])
 export const pricingModeEnum = pgEnum('pricing_mode', ['legacy', 'generic'])
+export const refundStatusEnum = pgEnum('refund_status', ['pending', 'approved', 'rejected'])
 
 const emptyJsonArray = sql`'[]'::jsonb`
 const emptyJsonObject = sql`'{}'::jsonb`
@@ -327,10 +340,128 @@ export const payments = pgTable(
     providerRef: text('provider_ref'),
     authority: text('authority'),
     installmentNo: integer('installment_no'),
+    refundedAmount: bigint('refunded_amount', { mode: 'number' }).notNull().default(0),
+    refundedAt: timestamp('refunded_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
     paidAt: timestamp('paid_at', { withTimezone: true }),
   },
   (table) => [index('payments_order_id_idx').on(table.orderId)],
+)
+
+export const paymentRefunds = pgTable(
+  'payment_refunds',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    paymentId: uuid('payment_id')
+      .notNull()
+      .references(() => payments.id, { onDelete: 'cascade' }),
+    orderId: uuid('order_id')
+      .notNull()
+      .references(() => orders.id, { onDelete: 'cascade' }),
+    amount: bigint('amount', { mode: 'number' }).notNull(),
+    reason: text('reason').notNull().default(''),
+    status: refundStatusEnum('status').$type<RefundStatus>().notNull().default('pending'),
+    requestedBy: uuid('requested_by').references(() => users.id, { onDelete: 'set null' }),
+    reviewedBy: uuid('reviewed_by').references(() => users.id, { onDelete: 'set null' }),
+    providerRef: text('provider_ref'),
+    reviewNote: text('review_note'),
+    reviewedAt: timestamp('reviewed_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    index('payment_refunds_payment_id_idx').on(table.paymentId),
+    index('payment_refunds_order_id_idx').on(table.orderId),
+    index('payment_refunds_status_created_idx').on(table.status, table.createdAt),
+    uniqueIndex('payment_refunds_pending_payment_idx')
+      .on(table.paymentId)
+      .where(sql`${table.status} = 'pending'`),
+  ],
+)
+
+export const notifications = pgTable(
+  'notifications',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    seq: bigserial('seq', { mode: 'number' }).notNull().unique(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    type: text('type').$type<NotificationType>().notNull(),
+    title: text('title').notNull(),
+    body: text('body').notNull().default(''),
+    href: text('href').notNull().default(''),
+    metadata: jsonb('metadata').$type<Record<string, unknown>>().notNull().default(emptyJsonObject),
+    readAt: timestamp('read_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    index('notifications_user_seq_idx').on(table.userId, table.seq),
+    index('notifications_user_created_idx').on(table.userId, table.createdAt),
+    index('notifications_user_unread_idx')
+      .on(table.userId)
+      .where(sql`${table.readAt} is null`),
+  ],
+)
+
+export const orderEvents = pgTable(
+  'order_events',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    seq: bigserial('seq', { mode: 'number' }).notNull().unique(),
+    orderId: uuid('order_id')
+      .notNull()
+      .references(() => orders.id, { onDelete: 'cascade' }),
+    type: text('type').$type<OrderEventType>().notNull(),
+    actorUserId: uuid('actor_user_id').references(() => users.id, { onDelete: 'set null' }),
+    metadata: jsonb('metadata').$type<Record<string, unknown>>().notNull().default(emptyJsonObject),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [index('order_events_order_seq_idx').on(table.orderId, table.seq)],
+)
+
+export const auditLogs = pgTable(
+  'audit_logs',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    seq: bigserial('seq', { mode: 'number' }).notNull().unique(),
+    actorUserId: uuid('actor_user_id').references(() => users.id, { onDelete: 'set null' }),
+    action: text('action').notNull(),
+    entityType: text('entity_type').notNull(),
+    entityId: text('entity_id'),
+    metadata: jsonb('metadata').$type<Record<string, unknown>>().notNull().default(emptyJsonObject),
+    ip: varchar('ip', { length: 64 }),
+    userAgent: text('user_agent'),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    index('audit_logs_created_at_idx').on(table.createdAt),
+    index('audit_logs_actor_idx').on(table.actorUserId),
+    index('audit_logs_entity_idx').on(table.entityType, table.entityId),
+  ],
+)
+
+export const documentJobs = pgTable(
+  'document_jobs',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    entityType: text('entity_type').notNull(),
+    entityId: uuid('entity_id').notNull(),
+    status: text('status').notNull().default('pending'),
+    attempts: integer('attempts').notNull().default(0),
+    maxAttempts: integer('max_attempts').notNull().default(5),
+    lastError: text('last_error'),
+    runAfter: timestamp('run_after', { withTimezone: true }).defaultNow().notNull(),
+    lockedAt: timestamp('locked_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    index('document_jobs_status_run_after_idx').on(table.status, table.runAfter),
+    uniqueIndex('document_jobs_active_entity_idx')
+      .on(table.entityType, table.entityId)
+      .where(sql`${table.status} in ('pending', 'processing')`),
+  ],
 )
 
 export const invoices = pgTable(
@@ -353,6 +484,9 @@ export const invoices = pgTable(
     buyerEconomicCode: varchar('buyer_economic_code', { length: 20 }),
     sellerSnapshot: jsonb('seller_snapshot').$type<Record<string, unknown>>().notNull().default(emptyJsonObject),
     pdfKey: text('pdf_key'),
+    pdfStatus: text('pdf_status').$type<PdfStatus>().notNull().default('none'),
+    pdfError: text('pdf_error'),
+    templateVersion: integer('template_version').notNull().default(1),
     pdfGeneratedAt: timestamp('pdf_generated_at', { withTimezone: true }),
     sequenceYear: integer('sequence_year'),
     sequenceNumber: integer('sequence_number'),
@@ -411,6 +545,9 @@ export const contracts = pgTable(
     contentHash: varchar('content_hash', { length: 64 }),
     snapshot: jsonb('snapshot').$type<Record<string, unknown>>().notNull().default(emptyJsonObject),
     pdfKey: text('pdf_key'),
+    pdfStatus: text('pdf_status').$type<PdfStatus>().notNull().default('none'),
+    pdfError: text('pdf_error'),
+    templateVersion: integer('template_version').notNull().default(1),
     pdfGeneratedAt: timestamp('pdf_generated_at', { withTimezone: true }),
     signatureMethod: text('signature_method'),
     signerName: text('signer_name'),
@@ -474,3 +611,9 @@ export type InvoiceRow = typeof invoices.$inferSelect
 export type InvoiceItemRow = typeof invoiceItems.$inferSelect
 export type ContractRow = typeof contracts.$inferSelect
 export type ContractEventRow = typeof contractEvents.$inferSelect
+export type PaymentRow = typeof payments.$inferSelect
+export type PaymentRefundRow = typeof paymentRefunds.$inferSelect
+export type NotificationRow = typeof notifications.$inferSelect
+export type OrderEventRow = typeof orderEvents.$inferSelect
+export type AuditLogRow = typeof auditLogs.$inferSelect
+export type DocumentJobRow = typeof documentJobs.$inferSelect

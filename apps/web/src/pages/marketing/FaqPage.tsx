@@ -1,8 +1,23 @@
 import { ArrowUpLeft, ChevronDown } from 'lucide-react'
 import { faqs } from '../../data/siteContent'
+import { useSeo } from '../../hooks/useSeo'
 import { Breadcrumb, PageHero } from './MarketingUi'
 
 export default function FaqPage() {
+  useSeo({
+    title: 'پرسش‌های متداول | استودیو دیجیتال',
+    description: 'پاسخ پرسش‌های پرتکرار درباره خدمات، فرایند همکاری، هزینه و زمان‌بندی پروژه در استودیو دیجیتال.',
+    path: '/faq',
+    jsonLd: {
+      '@context': 'https://schema.org',
+      '@type': 'FAQPage',
+      mainEntity: faqs.map((faq) => ({
+        '@type': 'Question',
+        name: faq.q,
+        acceptedAnswer: { '@type': 'Answer', text: faq.a },
+      })),
+    },
+  })
   return (
     <>
       <PageHero

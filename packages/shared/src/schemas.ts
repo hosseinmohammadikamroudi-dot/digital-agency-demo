@@ -8,10 +8,14 @@ import {
   INVOICE_STATUSES,
   MESSAGE_SENDERS,
   MILESTONE_STATUSES,
+  NOTIFICATION_TYPES,
+  ORDER_EVENT_TYPES,
   ORDER_STATUSES,
   PAYMENT_PROVIDERS,
   PAYMENT_STATUSES,
+  PDF_STATUSES,
   PERMISSIONS,
+  REFUND_STATUSES,
   URGENCIES,
 } from './constants'
 import type { Permission } from './constants'
@@ -435,6 +439,10 @@ export const paymentStatusSchema = z.enum(PAYMENT_STATUSES)
 export const invoiceStatusSchema = z.enum(INVOICE_STATUSES)
 export const contractStatusSchema = z.enum(CONTRACT_STATUSES)
 export const articleStatusSchema = z.enum(ARTICLE_STATUSES)
+export const pdfStatusSchema = z.enum(PDF_STATUSES)
+export const refundStatusSchema = z.enum(REFUND_STATUSES)
+export const notificationTypeSchema = z.enum(NOTIFICATION_TYPES)
+export const orderEventTypeSchema = z.enum(ORDER_EVENT_TYPES)
 
 export const articleSectionSchema = z.object({
   heading: z.string().trim().min(1).max(200),
@@ -621,6 +629,8 @@ export const paymentSchema = z.object({
   receipt: z.string().nullable(),
   authority: z.string().nullable(),
   installmentNo: z.number().int().nullable(),
+  refundedAmount: z.number(),
+  refundedAt: z.string().nullable(),
   createdAt: z.string(),
   paidAt: z.string().nullable(),
 })
@@ -662,6 +672,9 @@ export const invoiceSchema = z.object({
   buyerNationalId: z.string().nullable(),
   buyerEconomicCode: z.string().nullable(),
   pdfAvailable: z.boolean(),
+  pdfStatus: pdfStatusSchema,
+  pdfError: z.string().nullable(),
+  templateVersion: z.number().int(),
   pdfGeneratedAt: z.string().nullable(),
   sequenceYear: z.number().int().nullable(),
   sequenceNumber: z.number().int().nullable(),
@@ -687,6 +700,9 @@ export const contractSchema = z.object({
   signerName: z.string().nullable(),
   signerPhone: z.string().nullable(),
   pdfAvailable: z.boolean(),
+  pdfStatus: pdfStatusSchema,
+  pdfError: z.string().nullable(),
+  templateVersion: z.number().int(),
   pdfGeneratedAt: z.string().nullable(),
   signedAt: z.string().nullable(),
   sentAt: z.string().nullable(),
@@ -712,6 +728,16 @@ export const contractDetailSchema = contractSchema.extend({
   events: z.array(contractEventSchema),
 })
 
+export const orderEventSchema = z.object({
+  id: z.string(),
+  seq: z.number().int(),
+  orderId: z.string(),
+  type: orderEventTypeSchema,
+  actorUserId: z.string().nullable(),
+  metadata: z.record(z.string(), z.unknown()),
+  createdAt: z.string(),
+})
+
 export const orderSchema = orderSummarySchema.extend({
   business: businessInfoSchema,
   lineItems: z.array(orderLineItemSchema),
@@ -722,6 +748,7 @@ export const orderSchema = orderSummarySchema.extend({
   payments: z.array(paymentSchema),
   invoices: z.array(invoiceSchema),
   contracts: z.array(contractSchema),
+  events: z.array(orderEventSchema),
 })
 
 export const orderResponseSchema = z.object({ order: orderSchema })
@@ -831,6 +858,8 @@ export const contractsListResponseSchema = z.object({
 export const contractListQuerySchema = z.object({
   orderId: z.string().uuid().optional(),
   status: contractStatusSchema.optional(),
+  pdfStatus: pdfStatusSchema.optional(),
+  query: z.string().trim().max(100).optional(),
   page: z.coerce.number().int().min(1).default(1),
   pageSize: z.coerce.number().int().min(1).max(50).default(20),
 })
@@ -886,6 +915,7 @@ export const adminInvoiceSchema = invoiceSchema.extend({
 })
 export const invoiceListQuerySchema = z.object({
   status: invoiceStatusSchema.optional(),
+  pdfStatus: pdfStatusSchema.optional(),
   orderId: z.string().uuid().optional(),
   query: z.string().trim().max(100).optional(),
   page: z.coerce.number().int().min(1).default(1),
@@ -932,6 +962,253 @@ export const assistantChatResponseSchema = z.object({
   reply: z.string(),
   source: z.enum(['ai', 'fallback']),
   links: z.array(assistantLinkSchema),
+})
+
+export const notificationSchema = z.object({
+  id: z.string(),
+  seq: z.number().int(),
+  type: notificationTypeSchema,
+  title: z.string(),
+  body: z.string(),
+  href: z.string(),
+  metadata: z.record(z.string(), z.unknown()),
+  readAt: z.string().nullable(),
+  createdAt: z.string(),
+})
+
+export const notificationListQuerySchema = z.object({
+  unreadOnly: optionalBooleanQuerySchema,
+  page: z.coerce.number().int().min(1).default(1),
+  pageSize: z.coerce.number().int().min(1).max(50).default(20),
+})
+
+export const notificationsResponseSchema = z.object({
+  items: z.array(notificationSchema),
+  total: z.number().int(),
+  unreadCount: z.number().int(),
+  page: z.number().int(),
+  pageSize: z.number().int(),
+  latestSeq: z.number().int().nullable(),
+})
+
+export const notificationResponseSchema = z.object({ notification: notificationSchema })
+export const notificationReadAllResponseSchema = z.object({
+  ok: z.literal(true),
+  unreadCount: z.literal(0),
+})
+
+export const refundSchema = z.object({
+  id: z.string(),
+  paymentId: z.string(),
+  orderId: z.string(),
+  amount: z.number(),
+  reason: z.string(),
+  status: refundStatusSchema,
+  requestedBy: z.string().nullable(),
+  reviewedBy: z.string().nullable(),
+  providerRef: z.string().nullable(),
+  reviewNote: z.string().nullable(),
+  reviewedAt: z.string().nullable(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+})
+
+export const refundPaymentSchema = z.object({
+  id: z.string(),
+  amount: z.number(),
+  provider: paymentProviderSchema,
+  status: paymentStatusSchema,
+  receipt: z.string().nullable(),
+  refundedAmount: z.number(),
+})
+
+export const adminRefundSchema = refundSchema.extend({
+  order: invoiceOrderSchema,
+  payment: refundPaymentSchema,
+})
+
+export const refundRequestSchema = z.object({
+  amount: z.number().int().positive().max(1_000_000_000_000),
+  reason: z.string().trim().max(500).default(''),
+})
+
+export const refundApproveSchema = z.object({
+  providerRef: z.string().trim().max(200).optional(),
+  note: z.string().trim().max(500).optional(),
+})
+
+export const refundRejectSchema = z.object({
+  reason: z.string().trim().min(1).max(500),
+})
+
+export const refundListQuerySchema = z.object({
+  status: refundStatusSchema.optional(),
+  orderId: z.string().uuid().optional(),
+  query: z.string().trim().max(100).optional(),
+  page: z.coerce.number().int().min(1).default(1),
+  pageSize: z.coerce.number().int().min(1).max(50).default(20),
+})
+
+export const refundsResponseSchema = z.object({
+  items: z.array(adminRefundSchema),
+  total: z.number().int(),
+  page: z.number().int(),
+  pageSize: z.number().int(),
+})
+
+export const refundResponseSchema = z.object({ refund: adminRefundSchema })
+
+const reportDateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'تاریخ باید به شکل YYYY-MM-DD باشد')
+
+export const reportRangeQuerySchema = z
+  .object({
+    from: reportDateSchema.optional(),
+    to: reportDateSchema.optional(),
+  })
+  .refine((value) => !value.from || !value.to || value.from <= value.to, {
+    message: 'تاریخ شروع نباید بعد از تاریخ پایان باشد',
+    path: ['from'],
+  })
+
+export const reportRangeSchema = z.object({
+  from: z.string().nullable(),
+  to: z.string().nullable(),
+})
+
+export const reportOverviewResponseSchema = z.object({
+  range: reportRangeSchema,
+  revenue: z.object({
+    grossPaid: z.number(),
+    refunds: z.number(),
+    net: z.number(),
+    paymentsCount: z.number().int(),
+  }),
+  receivables: z.object({
+    unpaidInvoicesTotal: z.number(),
+    unpaidInvoicesCount: z.number().int(),
+  }),
+  invoices: z.object({
+    draft: z.number().int(),
+    issued: z.number().int(),
+    paid: z.number().int(),
+    void: z.number().int(),
+    totalAmount: z.number(),
+    taxAmount: z.number(),
+  }),
+  orders: z.object({
+    total: z.number().int(),
+    submitted: z.number().int(),
+    reviewing: z.number().int(),
+    in_progress: z.number().int(),
+    completed: z.number().int(),
+    cancelled: z.number().int(),
+  }),
+  contracts: z.object({
+    total: z.number().int(),
+    draft: z.number().int(),
+    pending_signature: z.number().int(),
+    signed: z.number().int(),
+    cancelled: z.number().int(),
+  }),
+  refunds: z.object({
+    pending: z.number().int(),
+    approved: z.number().int(),
+    rejected: z.number().int(),
+    approvedAmount: z.number(),
+    pendingAmount: z.number(),
+  }),
+})
+
+export const invoiceReportQuerySchema = invoiceListQuerySchema.and(reportRangeQuerySchema)
+
+export const invoiceReportResponseSchema = z.object({
+  items: z.array(adminInvoiceSchema),
+  total: z.number().int(),
+  page: z.number().int(),
+  pageSize: z.number().int(),
+  summary: z.object({
+    count: z.number().int(),
+    totalAmount: z.number(),
+    subtotal: z.number(),
+    taxAmount: z.number(),
+    paidAmount: z.number(),
+    unpaidAmount: z.number(),
+  }),
+})
+
+export const paymentReportQuerySchema = reportRangeQuerySchema.and(
+  z.object({
+    status: paymentStatusSchema.optional(),
+    provider: paymentProviderSchema.optional(),
+    orderId: z.string().uuid().optional(),
+    query: z.string().trim().max(100).optional(),
+    page: z.coerce.number().int().min(1).default(1),
+    pageSize: z.coerce.number().int().min(1).max(50).default(20),
+  }),
+)
+
+export const paymentReportItemSchema = paymentSchema.extend({
+  order: invoiceOrderSchema,
+})
+
+export const paymentReportResponseSchema = z.object({
+  items: z.array(paymentReportItemSchema),
+  total: z.number().int(),
+  page: z.number().int(),
+  pageSize: z.number().int(),
+  summary: z.object({
+    count: z.number().int(),
+    grossPaid: z.number(),
+    refunds: z.number(),
+    net: z.number(),
+  }),
+})
+
+export const contractReportQuerySchema = contractListQuerySchema.and(reportRangeQuerySchema)
+
+export const contractReportResponseSchema = z.object({
+  items: z.array(contractListItemSchema),
+  total: z.number().int(),
+  page: z.number().int(),
+  pageSize: z.number().int(),
+  summary: z.object({
+    count: z.number().int(),
+    signedCount: z.number().int(),
+    pendingCount: z.number().int(),
+    cancelledCount: z.number().int(),
+  }),
+})
+
+export const auditLogSchema = z.object({
+  id: z.string(),
+  seq: z.number().int(),
+  actorUserId: z.string().nullable(),
+  actorName: z.string().nullable(),
+  actorPhone: z.string().nullable(),
+  action: z.string(),
+  entityType: z.string(),
+  entityId: z.string().nullable(),
+  metadata: z.record(z.string(), z.unknown()),
+  ip: z.string().nullable(),
+  userAgent: z.string().nullable(),
+  createdAt: z.string(),
+})
+
+export const auditLogQuerySchema = z.object({
+  action: z.string().trim().max(100).optional(),
+  entityType: z.string().trim().max(80).optional(),
+  actorId: z.string().uuid().optional(),
+  from: reportDateSchema.optional(),
+  to: reportDateSchema.optional(),
+  page: z.coerce.number().int().min(1).default(1),
+  pageSize: z.coerce.number().int().min(1).max(50).default(20),
+})
+
+export const auditLogsResponseSchema = z.object({
+  items: z.array(auditLogSchema),
+  total: z.number().int(),
+  page: z.number().int(),
+  pageSize: z.number().int(),
 })
 
 export type BusinessInfo = z.infer<typeof businessInfoSchema>
@@ -1005,3 +1282,19 @@ export type AssistantLink = z.infer<typeof assistantLinkSchema>
 export type AssistantMessage = z.infer<typeof assistantMessageSchema>
 export type AssistantChatRequest = z.infer<typeof assistantChatRequestSchema>
 export type AssistantChatResponse = z.infer<typeof assistantChatResponseSchema>
+export type OrderEvent = z.infer<typeof orderEventSchema>
+export type Notification = z.infer<typeof notificationSchema>
+export type NotificationListQuery = z.infer<typeof notificationListQuerySchema>
+export type Refund = z.infer<typeof refundSchema>
+export type AdminRefund = z.infer<typeof adminRefundSchema>
+export type RefundRequestInput = z.infer<typeof refundRequestSchema>
+export type RefundApproveInput = z.infer<typeof refundApproveSchema>
+export type RefundRejectInput = z.infer<typeof refundRejectSchema>
+export type RefundListQuery = z.infer<typeof refundListQuerySchema>
+export type ReportRangeQuery = z.infer<typeof reportRangeQuerySchema>
+export type ReportOverview = z.infer<typeof reportOverviewResponseSchema>
+export type InvoiceReport = z.infer<typeof invoiceReportResponseSchema>
+export type PaymentReport = z.infer<typeof paymentReportResponseSchema>
+export type ContractReport = z.infer<typeof contractReportResponseSchema>
+export type AuditLog = z.infer<typeof auditLogSchema>
+export type AuditLogQuery = z.infer<typeof auditLogQuerySchema>

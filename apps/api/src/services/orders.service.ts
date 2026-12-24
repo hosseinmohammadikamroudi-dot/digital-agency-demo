@@ -27,6 +27,7 @@ import {
   estimates,
   invoices,
   orderAnswers,
+  orderEvents,
   orderFiles,
   orderLineItems,
   orderMessages,
@@ -38,10 +39,13 @@ import {
 } from '../db/schema'
 import { generatePublicCode, generateStorageKey } from '../lib/crypto'
 import { ConflictError, NotFoundError } from '../lib/errors'
-import { hasPermission, type AuthContext } from './auth.service'
+import { writeAuditLog } from './audit.service'
+import { hasPermission, type AuthContext, type RequestMeta } from './auth.service'
 import { calculateQuoteFromCatalog, getCatalog, resolveAnswerRows } from './catalog.service'
 import type { AppDeps } from './context'
 import { findEstimate } from './estimates.service'
+import { notifyAdmins, notifyOrderCustomer } from './notifications.service'
+import { insertOrderEvent, publishOrderEvent, recordOrderEvent, toOrderEventDto } from './order-events.service'
 
 const DEFAULT_NEXT_ACTION = 'کارشناس ما تا یک روز کاری برای هماهنگی جلسه اولیه با شما تماس می‌گیرد.'
 
@@ -150,6 +154,7 @@ function toOrderDto(
     paymentRows: (typeof payments.$inferSelect)[]
     invoiceRows: (typeof invoices.$inferSelect)[]
     contractRows: (typeof contracts.$inferSelect)[]
+    eventRows: (typeof orderEvents.$inferSelect)[]
   },
 ): Order {
   const business: BusinessInfo = {
@@ -163,8 +168,8 @@ function toOrderDto(
   }
   const total = Number(row.total)
   const paidTotal = details.paymentRows
-    .filter((payment) => payment.status === 'paid')
-    .reduce((sum, payment) => sum + Number(payment.amount), 0)
+    .filter((payment) => payment.status === 'paid' || payment.status === 'refunded')
+    .reduce((sum, payment) => sum + Number(payment.amount) - Number(payment.refundedAmount), 0)
   return {
     ...toSummary(row, customer),
     total,
@@ -209,6 +214,9 @@ function toOrderDto(
       buyerNationalId: invoice.buyerNationalId,
       buyerEconomicCode: invoice.buyerEconomicCode,
       pdfAvailable: Boolean(invoice.pdfKey),
+      pdfStatus: invoice.pdfStatus,
+      pdfError: invoice.pdfError,
+      templateVersion: invoice.templateVersion,
       pdfGeneratedAt: isoNullable(invoice.pdfGeneratedAt),
       sequenceYear: invoice.sequenceYear,
       sequenceNumber: invoice.sequenceNumber,
@@ -228,6 +236,9 @@ function toOrderDto(
       signerName: contract.signerName,
       signerPhone: contract.signerPhone,
       pdfAvailable: Boolean(contract.pdfKey),
+      pdfStatus: contract.pdfStatus,
+      pdfError: contract.pdfError,
+      templateVersion: contract.templateVersion,
       pdfGeneratedAt: isoNullable(contract.pdfGeneratedAt),
       signedAt: isoNullable(contract.signedAt),
       sentAt: isoNullable(contract.sentAt),
@@ -235,6 +246,7 @@ function toOrderDto(
       createdAt: iso(contract.createdAt),
       updatedAt: iso(contract.updatedAt),
     })),
+    events: details.eventRows.map(toOrderEventDto),
   }
 }
 
@@ -248,6 +260,8 @@ export function toPaymentDto(row: typeof payments.$inferSelect) {
     receipt: row.receipt,
     authority: row.authority,
     installmentNo: row.installmentNo,
+    refundedAmount: Number(row.refundedAmount),
+    refundedAt: isoNullable(row.refundedAt),
     createdAt: iso(row.createdAt),
     paidAt: isoNullable(row.paidAt),
   }
@@ -278,30 +292,37 @@ export async function loadOrderDto(deps: AppDeps, row: OrderRow): Promise<Order>
         .where(eq(users.id, row.userId))
         .limit(1)
     : Promise.resolve([] as { id: string; phone: string; fullName: string | null }[])
-  const [customerRows, lineItems, answers, milestones, messages, files, paymentRows, invoiceRows, contractRows] =
-    await Promise.all([
-      customerRowsPromise,
-      deps.db
-        .select()
-        .from(orderLineItems)
-        .where(eq(orderLineItems.orderId, row.id))
-        .orderBy(asc(orderLineItems.sortOrder)),
-      deps.db.select().from(orderAnswers).where(eq(orderAnswers.orderId, row.id)).orderBy(asc(orderAnswers.sortOrder)),
-      deps.db
-        .select()
-        .from(orderMilestones)
-        .where(eq(orderMilestones.orderId, row.id))
-        .orderBy(asc(orderMilestones.sortOrder)),
-      deps.db
-        .select()
-        .from(orderMessages)
-        .where(eq(orderMessages.orderId, row.id))
-        .orderBy(asc(orderMessages.createdAt)),
-      deps.db.select().from(orderFiles).where(eq(orderFiles.orderId, row.id)).orderBy(asc(orderFiles.createdAt)),
-      deps.db.select().from(payments).where(eq(payments.orderId, row.id)).orderBy(asc(payments.createdAt)),
-      deps.db.select().from(invoices).where(eq(invoices.orderId, row.id)).orderBy(asc(invoices.createdAt)),
-      deps.db.select().from(contracts).where(eq(contracts.orderId, row.id)).orderBy(asc(contracts.createdAt)),
-    ])
+  const [
+    customerRows,
+    lineItems,
+    answers,
+    milestones,
+    messages,
+    files,
+    paymentRows,
+    invoiceRows,
+    contractRows,
+    eventRows,
+  ] = await Promise.all([
+    customerRowsPromise,
+    deps.db
+      .select()
+      .from(orderLineItems)
+      .where(eq(orderLineItems.orderId, row.id))
+      .orderBy(asc(orderLineItems.sortOrder)),
+    deps.db.select().from(orderAnswers).where(eq(orderAnswers.orderId, row.id)).orderBy(asc(orderAnswers.sortOrder)),
+    deps.db
+      .select()
+      .from(orderMilestones)
+      .where(eq(orderMilestones.orderId, row.id))
+      .orderBy(asc(orderMilestones.sortOrder)),
+    deps.db.select().from(orderMessages).where(eq(orderMessages.orderId, row.id)).orderBy(asc(orderMessages.createdAt)),
+    deps.db.select().from(orderFiles).where(eq(orderFiles.orderId, row.id)).orderBy(asc(orderFiles.createdAt)),
+    deps.db.select().from(payments).where(eq(payments.orderId, row.id)).orderBy(asc(payments.createdAt)),
+    deps.db.select().from(invoices).where(eq(invoices.orderId, row.id)).orderBy(asc(invoices.createdAt)),
+    deps.db.select().from(contracts).where(eq(contracts.orderId, row.id)).orderBy(asc(contracts.createdAt)),
+    deps.db.select().from(orderEvents).where(eq(orderEvents.orderId, row.id)).orderBy(asc(orderEvents.seq)),
+  ])
 
   const customer = customerRows[0] ?? { id: row.userId ?? '', phone: '', fullName: null }
   return toOrderDto(row, customer, {
@@ -313,6 +334,7 @@ export async function loadOrderDto(deps: AppDeps, row: OrderRow): Promise<Order>
     paymentRows,
     invoiceRows,
     contractRows,
+    eventRows,
   })
 }
 
@@ -340,7 +362,7 @@ async function persistOrder(deps: AppDeps, data: PersistOrderData): Promise<Orde
   const answerRows = resolveAnswerRows(data.services, data.questions, data.answers)
   const milestones = defaultMilestones()
 
-  return deps.db.transaction(async (tx) => {
+  const order = await deps.db.transaction(async (tx) => {
     const [order] = await tx
       .insert(orders)
       .values({
@@ -414,6 +436,29 @@ async function persistOrder(deps: AppDeps, data: PersistOrderData): Promise<Orde
 
     return order
   })
+
+  await recordOrderEvent(deps, {
+    orderId: order.id,
+    type: 'order_created',
+    actorUserId: data.userId,
+    metadata: { code: order.code, total: data.total, services: data.services },
+  })
+  await notifyOrderCustomer(deps, order.id, {
+    type: 'order_created',
+    title: 'سفارش شما ثبت شد',
+    body: `سفارش ${order.code} با عنوان «${order.title}» با موفقیت ثبت شد.`,
+    href: `/account/orders/${order.id}`,
+    metadata: { orderId: order.id, orderCode: order.code },
+  }).catch(() => null)
+  await notifyAdmins(deps, 'orders', {
+    type: 'order_created',
+    title: 'سفارش جدید ثبت شد',
+    body: `سفارش ${order.code} با عنوان «${order.title}» ثبت شد.`,
+    href: '/admin/orders',
+    metadata: { orderId: order.id, orderCode: order.code },
+  }).catch(() => null)
+
+  return order
 }
 
 export async function createOrderFromEstimate(deps: AppDeps, auth: AuthContext, estimateId: string): Promise<Order> {
@@ -514,11 +559,14 @@ export async function listOrders(
     const paidByOrder = new Map<string, number>()
     if (orderIds.length > 0) {
       const paidRows = await deps.db
-        .select({ orderId: payments.orderId, amount: payments.amount })
+        .select({ orderId: payments.orderId, amount: payments.amount, refundedAmount: payments.refundedAmount })
         .from(payments)
-        .where(and(inArray(payments.orderId, orderIds), eq(payments.status, 'paid')))
+        .where(and(inArray(payments.orderId, orderIds), inArray(payments.status, ['paid', 'refunded'])))
       for (const paid of paidRows) {
-        paidByOrder.set(paid.orderId, (paidByOrder.get(paid.orderId) ?? 0) + Number(paid.amount))
+        paidByOrder.set(
+          paid.orderId,
+          (paidByOrder.get(paid.orderId) ?? 0) + Number(paid.amount) - Number(paid.refundedAmount),
+        )
       }
     }
     items = rows.map((row) => {
@@ -566,6 +614,29 @@ export async function addOrderMessage(
       authorUserId: auth.user.id,
     })
     .returning()
+  await recordOrderEvent(deps, {
+    orderId: row.id,
+    type: sender === 'studio' ? 'message_studio' : 'message_customer',
+    actorUserId: auth.user.id,
+    metadata: { messageId: message.id, sender, body },
+  }).catch(() => null)
+  if (sender === 'customer') {
+    await notifyAdmins(deps, 'orders', {
+      type: 'order_message',
+      title: 'پیام جدید مشتری',
+      body: `پیام جدیدی برای سفارش ${row.code} ارسال شد.`,
+      href: `/admin/orders`,
+      metadata: { orderId: row.id, orderCode: row.code, messageId: message.id },
+    }).catch(() => null)
+  } else {
+    await notifyOrderCustomer(deps, row.id, {
+      type: 'order_message',
+      title: 'پیام جدید از استودیو',
+      body: `پیام جدیدی برای سفارش ${row.code} دریافت کردید.`,
+      href: `/account/orders/${row.id}`,
+      metadata: { orderId: row.id, orderCode: row.code, messageId: message.id },
+    }).catch(() => null)
+  }
   return toMessage(message)
 }
 
@@ -574,6 +645,7 @@ export async function updateOrderStatus(
   auth: AuthContext,
   orderId: string,
   input: OrderStatusUpdate,
+  meta: RequestMeta = {},
 ): Promise<Order> {
   const row = await findOrderForAuth(deps, auth, orderId)
   const now = new Date()
@@ -586,7 +658,7 @@ export async function updateOrderStatus(
   const nextAction = input.nextAction ?? row.nextAction
   const completedAt = input.status === 'completed' ? (row.completedAt ?? now) : null
 
-  await deps.db.transaction(async (tx) => {
+  const eventRow = await deps.db.transaction(async (tx) => {
     await tx
       .update(orders)
       .set({
@@ -608,7 +680,32 @@ export async function updateOrderStatus(
       authorUserId: auth.user.id,
       body: `وضعیت سفارش به «${ORDER_STATUS_LABELS[input.status]}» تغییر کرد.`,
     })
+
+    return insertOrderEvent(tx, {
+      orderId: row.id,
+      type: 'status_changed',
+      actorUserId: auth.user.id,
+      metadata: { from: row.status, to: input.status, progress, nextAction },
+    })
   })
+
+  await publishOrderEvent(deps, eventRow)
+  await notifyOrderCustomer(deps, row.id, {
+    type: 'order_status',
+    title: 'وضعیت سفارش تغییر کرد',
+    body: `وضعیت سفارش ${row.code} به «${ORDER_STATUS_LABELS[input.status]}» تغییر کرد.`,
+    href: `/account/orders/${row.id}`,
+    metadata: { orderId: row.id, orderCode: row.code, status: input.status },
+  }).catch(() => null)
+  await writeAuditLog(deps, {
+    actorUserId: auth.user.id,
+    action: 'order.status_changed',
+    entityType: 'order',
+    entityId: row.id,
+    metadata: { from: row.status, to: input.status, progress },
+    ip: meta.ip ?? null,
+    userAgent: meta.userAgent ?? null,
+  }).catch(() => null)
 
   const updated = await findOrderById(deps.db, row.id)
   if (!updated) throw new NotFoundError('سفارش موردنظر پیدا نشد.')
@@ -634,6 +731,21 @@ export async function addOrderFile(
       uploadedBy: auth.user.id,
     })
     .returning()
+  await recordOrderEvent(deps, {
+    orderId: row.id,
+    type: 'file_uploaded',
+    actorUserId: auth.user.id,
+    metadata: { fileId: file.id, name: file.name, mimeType: file.mimeType, size: file.size },
+  }).catch(() => null)
+  if (!hasPermission(auth, 'orders')) {
+    await notifyAdmins(deps, 'orders', {
+      type: 'order_message',
+      title: 'فایل جدید برای سفارش',
+      body: `فایل «${file.name}» برای سفارش ${row.code} بارگذاری شد.`,
+      href: '/admin/orders',
+      metadata: { orderId: row.id, orderCode: row.code, fileId: file.id },
+    }).catch(() => null)
+  }
   return toFile(file)
 }
 

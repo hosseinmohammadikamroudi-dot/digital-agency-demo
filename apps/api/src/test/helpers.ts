@@ -6,6 +6,7 @@ import { seedDatabase } from '../db/seed'
 import { FakePdfRenderer } from '../providers/pdf'
 import { createStorageProvider, type StorageProvider, type PutObjectInput } from '../providers/storage'
 import { MockSmsProvider } from '../providers/sms'
+import { InMemoryEventBus } from '../services/events.service'
 
 export const TEST_ADMIN_PHONE = '09120000000'
 
@@ -41,6 +42,7 @@ export async function createTestApp(options: BuildAppOptions = {}): Promise<Fast
   return buildApp({
     storage: options.storage ?? new MemoryStorageProvider(config),
     pdfRenderer: options.pdfRenderer ?? new FakePdfRenderer(),
+    events: options.events ?? new InMemoryEventBus(),
     ...options,
     config,
   })
@@ -56,7 +58,12 @@ export async function resetTestState(app: FastifyInstance): Promise<void> {
     DELETE FROM order_milestones;
     DELETE FROM order_messages;
     DELETE FROM order_files;
+    DELETE FROM payment_refunds;
     DELETE FROM payments;
+    DELETE FROM document_jobs;
+    DELETE FROM audit_logs;
+    DELETE FROM notifications;
+    DELETE FROM order_events;
     DELETE FROM invoices;
     DELETE FROM contracts;
     DELETE FROM orders;

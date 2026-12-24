@@ -231,4 +231,24 @@ describe('S3 storage provider', () => {
     expect(url).toContain('X-Amz-Signature=')
     expect(url).toContain('X-Amz-Expires=120')
   })
+
+  it('signs browser-facing URLs with S3_PUBLIC_URL while keeping the internal endpoint', async () => {
+    const publicStorage = new S3StorageProvider({
+      endpoint: 'http://minio:9000',
+      publicUrl: 'https://s3.agency.example',
+      region: 'us-east-1',
+      accessKey: 'minio',
+      secretKey: 'minio-secret',
+      bucket: 'agency-files',
+      forcePathStyle: true,
+    })
+    const upload = await publicStorage.createUploadUrl({
+      key: 'orders/order-1/brief.pdf',
+      contentType: 'application/pdf',
+    })
+    expect(upload.url).toMatch(/^https:\/\/s3\.agency\.example\/agency-files\/orders\/order-1\/brief\.pdf\?/)
+    const download = await publicStorage.createDownloadUrl('orders/order-1/brief.pdf', 120)
+    expect(download).toMatch(/^https:\/\/s3\.agency\.example\/agency-files\/orders\/order-1\/brief\.pdf\?/)
+    expect(download).toContain('X-Amz-Signature=')
+  })
 })

@@ -2,6 +2,8 @@ import { ArrowUpLeft, RefreshCw, Sparkles } from 'lucide-react'
 import type { Article } from '@agency/shared'
 import { formatDate } from '../../data/portalOrder'
 import { usePublishedArticle, usePublishedArticles } from '../../hooks/useArticles'
+import { useSeo } from '../../hooks/useSeo'
+import { truncateSeoDescription } from '../../data/seo'
 import { toApiError } from '../../lib/api/client'
 import { Breadcrumb, MarketingBand, NotFoundPage, PageHero, SectionIntro } from './MarketingUi'
 
@@ -146,6 +148,29 @@ export function ArticleDetail({ slug }: { slug: string }) {
   const articleQuery = usePublishedArticle(slug)
   const articlesQuery = usePublishedArticles()
   const article = articleQuery.data
+  useSeo(
+    article
+      ? {
+          title: `${article.title} | استودیو دیجیتال`,
+          description: truncateSeoDescription(articleExcerpt(article)),
+          path: `/blog/${article.slug}`,
+          type: 'article',
+          keywords: [article.category, 'وبلاگ', 'استودیو دیجیتال'],
+          jsonLd: {
+            '@context': 'https://schema.org',
+            '@type': 'Article',
+            headline: article.title,
+            description: articleExcerpt(article),
+            articleSection: article.category,
+            inLanguage: 'fa-IR',
+            ...(article.publishedAt ? { datePublished: article.publishedAt } : {}),
+            dateModified: article.updatedAt,
+            author: { '@type': 'Organization', name: 'استودیو دیجیتال' },
+            publisher: { '@type': 'Organization', name: 'استودیو دیجیتال' },
+          },
+        }
+      : null,
+  )
 
   if (articleQuery.isLoading) {
     return (

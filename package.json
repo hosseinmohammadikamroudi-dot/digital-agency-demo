@@ -19,6 +19,7 @@
     "format:check": "prettier --check .",
     "test": "npm run test --workspaces --if-present",
     "test:watch": "npm run test:watch -w @agency/web",
+    "test:e2e": "playwright test -c apps/web/playwright.config.ts",
     "db:generate": "npm run db:generate -w @agency/api",
     "db:migrate": "npm run db:migrate -w @agency/api",
     "db:seed": "npm run db:seed -w @agency/api",
@@ -28,6 +29,7 @@
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
+    "@playwright/test": "^1.66.1",
     "@types/node": "^24.0.0",
     "eslint": "^10.17.0",
     "eslint-plugin-react-hooks": "^7.1.1",

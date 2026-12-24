@@ -11,6 +11,13 @@ export function registerUploadRoutes(app: FastifyInstance): void {
     '/presign',
     {
       preHandler: app.authenticate,
+      config: {
+        rateLimit: {
+          max: app.deps.config.UPLOAD_RATE_LIMIT_MAX,
+          timeWindow: '1 hour',
+          keyGenerator: (request) => `upload:${request.auth?.user.id ?? request.ip}`,
+        },
+      },
       schema: {
         tags: ['Uploads'],
         summary: 'دریافت لینک امضاشده برای آپلود مستقیم فایل روی S3',

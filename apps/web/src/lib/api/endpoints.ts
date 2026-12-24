@@ -1,5 +1,6 @@
 import type {
   AdminInvoice,
+  AdminRefund,
   AdminUser,
   AdminUserUpdateInput,
   Article,
@@ -7,10 +8,12 @@ import type {
   ArticleUpdateInput,
   AssistantChatResponse,
   AssistantMessage,
+  AuditLog,
   Catalog,
   ContractCreateInput,
   ContractDetail,
   ContractListItem,
+  ContractReport,
   ContractSignConfirmInput,
   ContractSignOtpRequestInput,
   ContractSignOtpResponse,
@@ -22,7 +25,9 @@ import type {
   FileDownloadResponse,
   InvoiceCreateInput,
   InvoiceDetail,
+  InvoiceReport,
   InvoiceStatus,
+  Notification,
   Order,
   OrderCreateInput,
   OrderFile,
@@ -35,6 +40,10 @@ import type {
   OtpVerifyResponse,
   PaymentCreateInput,
   PaymentCreateResponse,
+  PaymentProvider,
+  PaymentReport,
+  PaymentStatus,
+  PdfStatus,
   Plan,
   PlanCreateInput,
   PlanUpdateInput,
@@ -45,6 +54,11 @@ import type {
   QuestionUpdateInput,
   QuoteInput,
   QuoteResponse,
+  RefundApproveInput,
+  RefundListQuery,
+  RefundRejectInput,
+  RefundRequestInput,
+  ReportOverview,
   Role,
   RoleCreateInput,
   RoleUpdateInput,
@@ -55,7 +69,7 @@ import type {
   UpdateProfileInput,
   User,
 } from '@agency/shared'
-import { ApiError, apiRequest, apiSseRequest } from './client'
+import { ApiError, apiDownload, apiRequest, apiSseRequest } from './client'
 
 export type OrderListResponse<TItem = Order | OrderSummary> = {
   items: TItem[]
@@ -98,6 +112,73 @@ export type ContractListResponse = {
   page: number
   pageSize: number
 }
+
+export type ReportRangeParams = {
+  from?: string
+  to?: string
+}
+
+export type NotificationListParams = {
+  unreadOnly?: boolean
+  page?: number
+  pageSize?: number
+}
+
+export type NotificationListResponse = {
+  items: Notification[]
+  total: number
+  unreadCount: number
+  page: number
+  pageSize: number
+  latestSeq: number | null
+}
+
+export type RefundListParams = Partial<RefundListQuery>
+
+export type RefundListResponse = {
+  items: AdminRefund[]
+  total: number
+  page: number
+  pageSize: number
+}
+
+export type InvoiceReportParams = InvoiceListParams &
+  ReportRangeParams & {
+    pdfStatus?: PdfStatus
+  }
+
+export type PaymentReportParams = ReportRangeParams & {
+  status?: PaymentStatus
+  provider?: PaymentProvider
+  orderId?: string
+  query?: string
+  page?: number
+  pageSize?: number
+}
+
+export type ContractReportParams = ContractListParams &
+  ReportRangeParams & {
+    pdfStatus?: PdfStatus
+  }
+
+export type AuditLogParams = {
+  action?: string
+  entityType?: string
+  actorId?: string
+  from?: string
+  to?: string
+  page?: number
+  pageSize?: number
+}
+
+export type AuditLogsResponse = {
+  items: AuditLog[]
+  total: number
+  page: number
+  pageSize: number
+}
+
+export type ReportExportKind = 'invoices' | 'payments' | 'contracts'
 
 function buildQuery(params: Record<string, string | number | boolean | undefined>): string {
   const search = new URLSearchParams()
@@ -229,6 +310,30 @@ export const adminApi = {
   downloadContract: (id: string) => apiRequest<FileDownloadResponse>(`/admin/contracts/${id}/download`),
   regenerateContract: (id: string) =>
     apiRequest<{ contract: ContractDetail }>(`/admin/contracts/${id}/regenerate`, { method: 'POST' }),
+  refunds: (params: RefundListParams = {}) =>
+    apiRequest<RefundListResponse>(`/admin/refunds${buildQuery({ ...params })}`),
+  approveRefund: (id: string, input: RefundApproveInput) =>
+    apiRequest<{ refund: AdminRefund }>(`/admin/refunds/${encodeURIComponent(id)}/approve`, {
+      method: 'POST',
+      body: input,
+    }),
+  rejectRefund: (id: string, input: RefundRejectInput) =>
+    apiRequest<{ refund: AdminRefund }>(`/admin/refunds/${encodeURIComponent(id)}/reject`, {
+      method: 'POST',
+      body: input,
+    }),
+  reportOverview: (params: ReportRangeParams = {}) =>
+    apiRequest<ReportOverview>(`/admin/reports/overview${buildQuery({ ...params })}`),
+  reportInvoices: (params: InvoiceReportParams = {}) =>
+    apiRequest<InvoiceReport>(`/admin/reports/invoices${buildQuery({ ...params })}`),
+  reportPayments: (params: PaymentReportParams = {}) =>
+    apiRequest<PaymentReport>(`/admin/reports/payments${buildQuery({ ...params })}`),
+  reportContracts: (params: ContractReportParams = {}) =>
+    apiRequest<ContractReport>(`/admin/reports/contracts${buildQuery({ ...params })}`),
+  exportReportCsv: (kind: ReportExportKind, params: Record<string, string | number | undefined> = {}) =>
+    apiDownload(`/admin/reports/${kind}.csv${buildQuery(params)}`, `${kind}.csv`),
+  auditLogs: (params: AuditLogParams = {}) =>
+    apiRequest<AuditLogsResponse>(`/admin/audit-logs${buildQuery({ ...params })}`),
 }
 
 export const quotesApi = {
@@ -271,6 +376,20 @@ export const ordersApi = {
     apiRequest<PaymentCreateResponse>(`/orders/${orderId}/payments`, { method: 'POST', body: input }),
   confirmPayment: (orderId: string, paymentId: string) =>
     apiRequest<{ order: Order }>(`/orders/${orderId}/payments/${paymentId}/confirm`, { method: 'POST' }),
+  requestRefund: (paymentId: string, input: RefundRequestInput) =>
+    apiRequest<{ refund: AdminRefund }>(`/payments/${encodeURIComponent(paymentId)}/refunds`, {
+      method: 'POST',
+      body: input,
+    }),
+  refunds: (params: RefundListParams = {}) => apiRequest<RefundListResponse>(`/refunds${buildQuery({ ...params })}`),
+}
+
+export const notificationsApi = {
+  list: (params: NotificationListParams = {}) =>
+    apiRequest<NotificationListResponse>(`/notifications${buildQuery({ ...params })}`),
+  markRead: (id: string) =>
+    apiRequest<{ notification: Notification }>(`/notifications/${encodeURIComponent(id)}/read`, { method: 'POST' }),
+  markAllRead: () => apiRequest<{ ok: true; unreadCount: 0 }>('/notifications/read-all', { method: 'POST' }),
 }
 
 export const invoicesApi = {
@@ -308,6 +427,7 @@ export function streamAssistantChat(
     method: 'POST',
     body: { messages },
     signal,
+    skipUnauthorizedHandler: true,
     onEvent: (event, data) => {
       if (event === 'meta' && data && typeof data === 'object') {
         const source = (data as { source?: unknown }).source

@@ -52,3 +52,15 @@ export function openFileDownload(response: FileDownloadResponse): void {
 export function formatTaxRate(rate: number): string {
   return `${rate.toLocaleString('fa-IR', { maximumFractionDigits: 2 })}٪`
 }
+
+/** Saves an authenticated blob response (for example a CSV report) through a temporary object URL. */
+export function saveDownloadedBlob(blob: Blob, filename: string | null): void {
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = filename || 'download'
+  document.body.appendChild(link)
+  link.click()
+  link.remove()
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+}

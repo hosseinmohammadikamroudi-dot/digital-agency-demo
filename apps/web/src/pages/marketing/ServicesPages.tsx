@@ -1,7 +1,7 @@
-import { useEffect } from 'react'
 import { ArrowLeft, ArrowUpLeft, BadgeCheck, Check, RefreshCw } from 'lucide-react'
 import { toMarketingService, toMarketingServices } from '../../data/siteContent'
 import { useCatalog } from '../../hooks/useCatalog'
+import { useSeo } from '../../hooks/useSeo'
 import { toApiError } from '../../lib/api/client'
 import { Breadcrumb, MarketingBand, NotFoundPage, PageHero, SectionIntro, ServiceCard } from './MarketingUi'
 
@@ -103,20 +103,31 @@ export function ServiceDetail({ slug }: { slug: string }) {
   const catalogQuery = useCatalog()
   const configured = catalogQuery.data?.services.find((item) => item.id === slug)
   const service = configured ? toMarketingService(configured) : null
-
-  useEffect(() => {
-    if (!service) return
-    document.title = `${service.seoTitle} | استودیو دیجیتال`
-    const description = document.querySelector<HTMLMetaElement>('meta[name="description"]')
-    if (description) description.content = service.seoDescription
-    let keywords = document.querySelector<HTMLMetaElement>('meta[name="keywords"]')
-    if (!keywords) {
-      keywords = document.createElement('meta')
-      keywords.name = 'keywords'
-      document.head.appendChild(keywords)
-    }
-    keywords.content = service.seoKeywords.join(', ')
-  }, [service])
+  useSeo(
+    service
+      ? {
+          title: `${service.seoTitle} | استودیو دیجیتال`,
+          description: service.seoDescription,
+          path: `/services/${slug}`,
+          keywords: service.seoKeywords,
+          jsonLd: {
+            '@context': 'https://schema.org',
+            '@type': 'Service',
+            name: service.title,
+            description: service.seoDescription,
+            areaServed: 'IR',
+            provider: { '@type': 'Organization', name: 'استودیو دیجیتال' },
+          },
+        }
+      : catalogQuery.isSuccess
+        ? null
+        : {
+            title: 'جزئیات خدمات | استودیو دیجیتال',
+            description:
+              'معرفی خدمات دیجیتال استودیو دیجیتال؛ طراحی وب‌سایت، تجربه کاربری، سئو، محتوا و بازاریابی دیجیتال.',
+            path: `/services/${slug}`,
+          },
+  )
 
   if (catalogQuery.isLoading) {
     return (

@@ -1,5 +1,6 @@
 import {
   DEFAULT_SERVICES,
+  ORDER_EVENT_LABELS,
   ORDER_STATUS_LABELS,
   type AnswerMap,
   type BusinessInfo,
@@ -7,6 +8,7 @@ import {
   type Invoice,
   type Order,
   type OrderCustomer,
+  type OrderEvent,
   type OrderStatus,
   type PaymentProvider,
   type PaymentStatus,
@@ -34,6 +36,8 @@ export type PortalPayment = {
   status: PaymentStatus
   installment: number
   receipt: string
+  refundedAmount: number
+  refundedAt: string | null
 }
 
 export type PortalMessage = {
@@ -79,6 +83,7 @@ export type PortalOrder = {
   files: PortalFile[]
   invoices: Invoice[]
   contracts: Contract[]
+  events: OrderEvent[]
 }
 
 export const PAYMENT_PROVIDER_LABELS: Record<PaymentProvider, string> = {
@@ -157,6 +162,8 @@ export function toPortalOrder(order: Order, services: readonly Service[] = []): 
       status: payment.status,
       installment: payment.installmentNo ?? index + 1,
       receipt: payment.receipt ?? '—',
+      refundedAmount: payment.refundedAmount ?? 0,
+      refundedAt: payment.refundedAt ?? null,
     })),
     messages: order.messages.map((message) => ({
       id: message.id,
@@ -174,6 +181,82 @@ export function toPortalOrder(order: Order, services: readonly Service[] = []): 
     })),
     invoices: order.invoices,
     contracts: order.contracts,
+    events: order.events ?? [],
+  }
+}
+
+export function orderEventLabel(event: Pick<OrderEvent, 'type'>): string {
+  return ORDER_EVENT_LABELS[event.type] ?? event.type
+}
+
+function metaText(value: unknown): string | null {
+  return typeof value === 'string' && value.trim() ? value.trim() : null
+}
+
+function metaMoney(value: unknown): string | null {
+  return typeof value === 'number' && Number.isFinite(value) ? formatMoney(value) : null
+}
+
+export function orderEventDetail(event: Pick<OrderEvent, 'type' | 'metadata'>): string {
+  const meta = event.metadata ?? {}
+  switch (event.type) {
+    case 'order_created': {
+      const code = metaText(meta.code)
+      return code ? `کد سفارش ${code}` : ''
+    }
+    case 'status_changed': {
+      const to = metaText(meta.to)
+      return to ? `وضعیت جدید: ${ORDER_STATUS_LABELS[to as OrderStatus] ?? to}` : ''
+    }
+    case 'file_uploaded': {
+      const name = metaText(meta.name)
+      return name ? `فایل «${name}»` : ''
+    }
+    case 'payment_created':
+    case 'payment_paid':
+    case 'payment_failed': {
+      const parts = [
+        metaMoney(meta.amount),
+        metaText(meta.provider) ? PAYMENT_PROVIDER_LABELS[metaText(meta.provider) as PaymentProvider] : null,
+        metaText(meta.receipt) ? `کد پیگیری ${metaText(meta.receipt)}` : null,
+      ]
+      return parts.filter(Boolean).join(' · ')
+    }
+    case 'refund_requested': {
+      const amount = metaMoney(meta.amount)
+      return amount ? `مبلغ درخواستی ${amount}` : ''
+    }
+    case 'refund_approved': {
+      const parts = [
+        metaMoney(meta.amount),
+        metaText(meta.providerRef) ? `کد پیگیری ${metaText(meta.providerRef)}` : null,
+      ]
+      return parts.filter(Boolean).join(' · ')
+    }
+    case 'refund_rejected':
+      return metaText(meta.reason) ?? ''
+    case 'invoice_issued':
+    case 'invoice_voided': {
+      const parts = [metaText(meta.number) ? `فاکتور ${metaText(meta.number)}` : null, metaMoney(meta.amount)]
+      return parts.filter(Boolean).join(' · ')
+    }
+    case 'contract_created':
+    case 'contract_sent':
+    case 'contract_cancelled':
+      return metaText(meta.title) ?? ''
+    case 'contract_signed': {
+      const signer = metaText(meta.signerName)
+      return signer ? `امضاکننده: ${signer}` : ''
+    }
+    case 'document_generated': {
+      if (meta.entityType === 'invoice') return 'نسخه سند فاکتور آماده شد.'
+      if (meta.entityType === 'contract') return 'نسخه سند قرارداد آماده شد.'
+      return 'نسخه سند آماده شد.'
+    }
+    case 'document_failed':
+      return 'تولید سند ناموفق بود و برای تلاش دوباره در صف قرار گرفت.'
+    default:
+      return ''
   }
 }
 

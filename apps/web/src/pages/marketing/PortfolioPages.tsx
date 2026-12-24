@@ -1,5 +1,7 @@
 import { ArrowUpLeft, Check, Sparkles } from 'lucide-react'
 import { projects } from '../../data/siteContent'
+import { useSeo } from '../../hooks/useSeo'
+import { truncateSeoDescription } from '../../data/seo'
 import { Breadcrumb, NotFoundPage, PageHero, SectionIntro } from './MarketingUi'
 
 export function PortfolioIndex() {
@@ -68,6 +70,15 @@ export function PortfolioIndex() {
 
 export function ProjectDetail({ slug }: { slug: string }) {
   const project = projects.find((item) => item.slug === slug)
+  useSeo(
+    project
+      ? {
+          title: `${project.name} | ${project.title} | استودیو دیجیتال`,
+          description: truncateSeoDescription(project.description),
+          path: `/portfolio/${slug}`,
+        }
+      : null,
+  )
   if (!project) return <NotFoundPage />
   const Icon = project.icon
   return (

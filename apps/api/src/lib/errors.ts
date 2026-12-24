@@ -59,3 +59,16 @@ export class BadGatewayError extends AppError {
     super(502, code, message, details)
   }
 }
+
+/**
+ * Postgres errors (e.g. unique_violation "23505") may be wrapped by the query
+ * builder, so inspect the cause chain before deciding how to map the failure.
+ */
+export function hasDatabaseErrorCode(error: unknown, code: string): boolean {
+  let current: unknown = error
+  for (let depth = 0; depth < 5 && current && typeof current === 'object'; depth += 1) {
+    if ('code' in current && (current as { code?: unknown }).code === code) return true
+    current = (current as { cause?: unknown }).cause
+  }
+  return false
+}

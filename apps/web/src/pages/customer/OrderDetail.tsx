@@ -1,5 +1,6 @@
 import { useMemo, useState, type ChangeEvent, type FormEvent } from 'react'
 import {
+  Activity,
   AlertCircle,
   BadgeCheck,
   Bell,
@@ -11,11 +12,14 @@ import {
   FileText,
   MessageCircle,
   Paperclip,
+  RotateCcw,
   Send,
   Upload,
 } from 'lucide-react'
 import { useCatalog } from '../../hooks/useCatalog'
+import { useOrderStream } from '../../hooks/useOrderStream'
 import { useCreatePayment, useDownloadOrderFile, useSendOrderMessage, useUploadOrderFile } from '../../hooks/useOrders'
+import { useSeo } from '../../hooks/useSeo'
 import { toApiError } from '../../lib/api/client'
 import {
   PAYMENT_STATUS_LABELS,
@@ -24,10 +28,14 @@ import {
   formatFileSize,
   formatMoney,
   getPaidTotal,
+  orderEventDetail,
+  orderEventLabel,
   paymentStatusClass,
   type PortalOrder,
+  type PortalPayment,
 } from '../../data/portalOrder'
 import { describeOrderAnswers } from '../../data/orderAnswers'
+import RefundRequestDialog from './RefundRequestDialog'
 import { budgetLabels, statusClass, statusText, urgencyLabels } from './portalUiHelpers'
 
 const PAYMENT_FAILURE_REASONS: Record<string, string> = {
@@ -51,12 +59,21 @@ export default function OrderDetail({ order }: { order: PortalOrder }) {
   const [message, setMessage] = useState('')
   const [localError, setLocalError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
+  const [refundPayment, setRefundPayment] = useState<PortalPayment | null>(null)
   const catalogQuery = useCatalog()
   const sendMessage = useSendOrderMessage(order.id)
   const uploadFile = useUploadOrderFile(order.id)
   const createPayment = useCreatePayment(order.id)
   const downloadFile = useDownloadOrderFile(order.id)
+  const stream = useOrderStream(order.id)
+  useSeo({
+    title: `سفارش ${order.code} | استودیو دیجیتال`,
+    description: `جزئیات سفارش «${order.title}» شامل وضعیت پیشرفت، پرداخت‌ها، پیام‌ها، فایل‌ها و رویدادهای زنده.`,
+    path: `/account/orders/${order.id}`,
+    noindex: true,
+  })
 
+  const events = useMemo(() => [...order.events].sort((a, b) => b.seq - a.seq), [order.events])
   const questions = useMemo(() => catalogQuery.data?.questions ?? [], [catalogQuery.data])
   const pricingServices = catalogQuery.data?.pricingServices
   const paid = getPaidTotal(order)
@@ -216,6 +233,46 @@ export default function OrderDetail({ order }: { order: PortalOrder }) {
                 </div>
               ))}
             </div>
+          </section>
+          <section className="portal-card">
+            <div className="portal-card-heading">
+              <div>
+                <h3>رویدادهای سفارش</h3>
+                <p>آخرین تغییرات وضعیت، گفت‌وگو، پرداخت و اسناد این سفارش.</p>
+              </div>
+              <span className={`portal-live-badge ${stream.mode}`} aria-live="polite">
+                <Activity size={14} />
+                {stream.mode === 'live'
+                  ? 'اتصال زنده'
+                  : stream.mode === 'polling'
+                    ? 'به‌روزرسانی خودکار'
+                    : stream.mode === 'connecting'
+                      ? 'در حال اتصال...'
+                      : 'غیرفعال'}
+              </span>
+            </div>
+            {events.length ? (
+              <ol className="portal-event-list" aria-label="رویدادهای سفارش">
+                {events.map((event) => {
+                  const detail = orderEventDetail(event)
+                  return (
+                    <li key={event.id} className={`portal-event-item event-${event.type}`}>
+                      <span className="portal-event-dot" aria-hidden="true" />
+                      <div>
+                        <strong>{orderEventLabel(event)}</strong>
+                        {detail && <p>{detail}</p>}
+                        <small>{formatDateTime(event.createdAt)}</small>
+                      </div>
+                    </li>
+                  )
+                })}
+              </ol>
+            ) : (
+              <div className="portal-inline-empty">
+                <Activity size={18} />
+                <span>هنوز رویدادی برای این سفارش ثبت نشده است.</span>
+              </div>
+            )}
           </section>
           <section className="portal-card">
             <div className="portal-card-heading">
@@ -396,18 +453,41 @@ export default function OrderDetail({ order }: { order: PortalOrder }) {
             )}
             {order.payments.length > 0 && (
               <div className="portal-payment-history">
-                <strong>تراکنش‌های سفارش</strong>
-                {order.payments.map((payment) => (
-                  <div className="portal-payment-row" key={payment.id}>
-                    <span>
-                      قسط {payment.installment.toLocaleString('fa-IR')} · {formatMoney(payment.amount)}
-                      <small>{payment.method}</small>
-                    </span>
-                    <span className={`portal-status ${paymentStatusClass(payment.status)}`}>
-                      {PAYMENT_STATUS_LABELS[payment.status]}
-                    </span>
-                  </div>
-                ))}
+                <div className="portal-payment-history-heading">
+                  <strong>تراکنش‌های سفارش</strong>
+                  <a href="/account/refunds">پیگیری بازپرداخت‌ها</a>
+                </div>
+                {order.payments.map((payment) => {
+                  const remaining = payment.status === 'paid' ? Math.max(0, payment.amount - payment.refundedAmount) : 0
+                  return (
+                    <div className="portal-payment-item" key={payment.id}>
+                      <div className="portal-payment-row">
+                        <span>
+                          قسط {payment.installment.toLocaleString('fa-IR')} · {formatMoney(payment.amount)}
+                          <small>{payment.method}</small>
+                        </span>
+                        <span className={`portal-status ${paymentStatusClass(payment.status)}`}>
+                          {PAYMENT_STATUS_LABELS[payment.status]}
+                        </span>
+                      </div>
+                      {payment.refundedAmount > 0 && (
+                        <small className="portal-payment-refunded">
+                          بازپرداخت‌شده: {formatMoney(payment.refundedAmount)}
+                          {payment.refundedAt ? ` · ${formatDate(payment.refundedAt)}` : ''}
+                        </small>
+                      )}
+                      {remaining > 0 && (
+                        <button
+                          type="button"
+                          className="button button-outline portal-refund-button"
+                          onClick={() => setRefundPayment(payment)}
+                        >
+                          <RotateCcw size={14} /> درخواست بازپرداخت
+                        </button>
+                      )}
+                    </div>
+                  )
+                })}
               </div>
             )}
             <small className="portal-disclaimer">
@@ -447,6 +527,17 @@ export default function OrderDetail({ order }: { order: PortalOrder }) {
           </section>
         </aside>
       </div>
+      {refundPayment && (
+        <RefundRequestDialog
+          payment={refundPayment}
+          onClose={() => setRefundPayment(null)}
+          onDone={(message) => {
+            setRefundPayment(null)
+            setNotice(message)
+            setLocalError(null)
+          }}
+        />
+      )}
     </>
   )
 }

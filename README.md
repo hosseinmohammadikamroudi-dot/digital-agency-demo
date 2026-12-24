@@ -6,6 +6,8 @@
 
 در فاز ۳، فاکتور داخلی با ریز اقلام، مالیات بر ارزش افزوده و خروجی PDF/HTML قابل چاپ، قرارداد با امضای الکترونیکی ساده مبتنی بر کد یک‌بارمصرف پیامکی و سابقه ممیزی، دستیار هوشمند متصل به سرویس سازگار با OpenAI با پاسخ جریانی و جایگزین قاعده‌محور، و ساخت کامل خدمات و پلن‌های جدید در کاتالوگ اضافه شد. اتصال زنده به سامانه مؤدیان، امضای الکترونیکی مطمئن/گواهی‌شده با CA و درگاه پرداخت یا فضای ذخیره‌سازی تولیدی همچنان خارج از دامنه این نمونه است.
 
+در فاز ۴، اعلان‌های سرور و جریان زنده SSE با بازپخش `Last-Event-ID` و جایگزین polling، خط زمانی رویدادهای سفارش، درخواست و تأیید/رد بازپرداخت (جزئی یا کامل) با اعتبارسنجی درگاه یا ثبت دستی شناسه پیگیری، گزارش‌های مالی/فاکتور/پرداخت/قرارداد با خروجی CSV امن، گزارش ممیزی عملیات مدیریتی، صف پایدار تولید اسناد با تلاش مجدد، سخت‌سازی امنیتی و محدودیت نرخ مسیرها، سئوی پویا (canonical/OG/JSON-LD/sitemap/robots)، بارگذاری تنبل صفحات، فونت self-host، Service Worker امن، تست‌های E2E با Playwright و دارایی‌های استقرار Docker/Nginx اضافه شد. اتصال زنده مؤدیان/CA همچنان فقط در سطح interface/adapter و پرچم‌های محیطی است و خارج از دامنه این نمونه باقی می‌ماند.
+
 ## ساختار مخزن
 
 این پروژه یک monorepo با npm workspaces است:
@@ -19,6 +21,10 @@ packages/
 infra/
   postgres/init/            # اسکریپت ساخت دیتابیس تست در PostgreSQL
 docker-compose.yml          # PostgreSQL، Redis و MinIO برای توسعه محلی
+docker-compose.prod.yml     # استک تولیدی: web، api، migrate، PostgreSQL، Redis و MinIO
+apps/api/Dockerfile         # image API با Chromium و فونت‌های فارسی
+apps/web/Dockerfile         # image وب با Nginx، SPA fallback و پروکسی SSE
+docs/deployment.md          # راهنمای استقرار تولیدی
 ```
 
 - `@agency/web` — نسخه `0.7.0`
@@ -34,14 +40,15 @@ docker-compose.yml          # PostgreSQL، Redis و MinIO برای توسعه م
 - Tailwind CSS 4 (`@tailwindcss/vite`)
 - TanStack Query v5 برای داده‌های سرور و mutationها
 - lucide-react
-- Vitest + jsdom برای تست‌ها
+- Vitest + jsdom برای تست‌های واحد
+- Playwright برای تست‌های E2E
 
 ### بک‌اند
 
 - Node.js + TypeScript + Fastify 5
 - Zod + `fastify-type-provider-zod` + OpenAPI/Swagger
 - PostgreSQL + Drizzle ORM
-- Redis (کد یک‌بارمصرف، نشست، محدودیت نرخ)
+- Redis (کد یک‌بارمصرف، نشست، محدودیت نرخ، Pub/Sub رویدادهای زنده)
 - S3 سازگار (MinIO) برای آپلود فایل با لینک امضاشده
 - درگاه‌های پرداخت زرین‌پال (v4) و آیدی‌پی (v1.1)
 - سرویس‌های پیامک کاوه‌نگار و فراپیامک (و حالت mock برای توسعه/تست)
@@ -49,8 +56,8 @@ docker-compose.yml          # PostgreSQL، Redis و MinIO برای توسعه م
 ### ابزارها
 
 - ESLint 10 + typescript-eslint + Prettier
-- Vitest برای تست‌های واحد و یکپارچه
-- GitHub Actions برای CI
+- Vitest برای تست‌های واحد و یکپارچه، Playwright برای E2E
+- GitHub Actions برای CI با job جداگانه E2E
 
 ## اجرا و بررسی
 
@@ -85,6 +92,7 @@ npm run dev:web           # فرانت‌اند روی http://localhost:5173
 | `npm run format:check` | بررسی قالب‌بندی بدون تغییر فایل‌ها |
 | `npm test` | اجرای تست‌های همه workspaceها |
 | `npm run test:watch` | اجرای تست‌های فرانت‌اند در حالت watch |
+| `npm run test:e2e` | اجرای تست‌های Playwright (نیازمند build، PostgreSQL، Redis و Chromium) |
 | `npm run db:generate` | تولید مهاجرت Drizzle از تغییرات schema |
 | `npm run db:migrate` | اعمال مهاجرت‌های دیتابیس |
 | `npm run db:seed` | درج داده‌های اولیه (کاتالوگ، نقش‌ها و مدیر) |
@@ -105,9 +113,21 @@ npm test
 
 اسکریپت `infra/postgres/init/01-create-test-db.sql` دیتابیس `agency_test` را هنگام اولین راه‌اندازی کانتینر می‌سازد. تست‌ها خودشان مهاجرت‌ها و seed را روی دیتابیس تست اعمال می‌کنند و بین تست‌ها داده‌ها را پاک‌سازی می‌کنند.
 
-CI در `.github/workflows/ci.yml` سرویس‌های PostgreSQL و Redis را بالا می‌آورد، دیتابیس تست را می‌سازد، مهاجرت و seed را روی دیتابیس توسعه اجرا می‌کند و سپس lint، format:check، typecheck، test و build را اجرا می‌کند.
+CI در `.github/workflows/ci.yml` سرویس‌های PostgreSQL و Redis را بالا می‌آورد، دیتابیس تست را می‌سازد، مهاجرت و seed را روی دیتابیس توسعه اجرا می‌کند و سپس lint، format:check، typecheck، test و build را اجرا می‌کند. یک job جداگانه `e2e` پس از موفقیت کیفیت، Chromium را نصب می‌کند، برنامه ساخته‌شده را با API و فرانت‌اند اجرا می‌کند و تست‌های Playwright را می‌زند.
 
-## API بک‌اند (فاز ۱ و ۲)
+برای اجرای محلی E2E پس از ساخت نسخه‌ها (با PostgreSQL و Redis روشن و داده‌های migrate/seed):
+
+```bash
+npm run build
+npx playwright install chromium
+npm run test:e2e
+```
+
+تست‌های E2E در `apps/web/e2e` قرار دارند و پیکربندی آن‌ها در `apps/web/playwright.config.ts` است؛ API آزمایشی با `EXPOSE_OTP_IN_DEV=true` و `SMS_PROVIDER=mock` روی پورت 4000 و نسخه preview فرانت‌اند روی پورت 4173 اجرا می‌شوند.
+
+راهنمای کامل استقرار تولیدی (Docker Compose، Nginx، مهاجرت، seed، پشتیبان‌گیری و عیب‌یابی) در [`docs/deployment.md`](docs/deployment.md) قرار دارد.
+
+## API بک‌اند (فاز ۱ تا ۴)
 
 ### قابلیت‌های پیاده‌سازی‌شده
 
@@ -130,6 +150,14 @@ CI در `.github/workflows/ci.yml` سرویس‌های PostgreSQL و Redis را 
 - **نقش‌ها و دسترسی‌ها:** فهرست نقش‌ها با تعداد کاربران، ایجاد نقش سفارشی، ویرایش عنوان/توضیح/مجوزها و حذف نقش بدون کاربر؛ نقش‌های سیستمی و نقش‌های دارای کاربر قابل حذف نیستند و مجوزهای `super-admin` محدود نمی‌شود
 - **مدیریت کاربران:** جست‌وجو و فیلتر کاربران بر اساس نقش و وضعیت فعال، صفحه‌بندی، ویرایش نام، تغییر نقش و فعال/غیرفعال‌سازی؛ غیرفعال‌سازی نشست‌های کاربر را باطل می‌کند، تغییر نقش و مجوزها بلافاصله اعمال می‌شود و حداقل یک `super-admin` فعال باید باقی بماند
 - **کنترل دسترسی سمت سرور:** بررسی مجوز در هر درخواست با بارگذاری مجدد نقش کاربر؛ مجوزهای `services`، `pricing`، `wizard`، `content`، `roles`، `users` و سایر بخش‌ها جداگانه اعمال می‌شوند
+- **اعلان‌های سرور و رویدادهای زنده (فاز ۴):** ذخیره اعلان‌ها در جدول `notifications` با `seq` صعودی، خواندن/خوانده‌شدن و علامت‌گذاری همه به‌عنوان خوانده‌شده، جریان SSE اعلان‌های هر کاربر و جریان رویدادهای هر سفارش با احراز هویت هدر `Authorization`، بازپخش با `Last-Event-ID` یا `lastEventId`، heartbeat دوره‌ای، سقف اتصال هم‌زمان هر کاربر، انتشار از طریق Redis Pub/Sub روی یک کانال مشترک با پیشوند `REDIS_PREFIX` و پاسخ 503 `realtime_disabled` در صورت غیرفعال‌بودن. مشتری فقط رویدادهای سفارش‌های خودش را می‌بیند و مدیران فقط در صورت فعال‌بودن و داشتن مجوز مرتبط اعلان دریافت می‌کنند
+- **خط زمانی سفارش (فاز ۴):** ثبت رویدادهای مهم سفارش (ایجاد، تغییر وضعیت، پرداخت، صدور فاکتور، قرارداد، امضا، درخواست/تأیید/رد بازپرداخت و تولید سند) در `order_events` با `seq` صعودی و بازپخش زنده آن‌ها روی استریم سفارش
+- **بازپرداخت (فاز ۴):** درخواست بازپرداخت جزئی یا کامل توسط مشتری برای پرداخت‌های موفق خودش با محدودیت نرخ و جلوگیری از چند درخواست در انتظار هم‌زمان، بررسی توسط مدیر دارای مجوز `refunds`، بازپرداخت خودکار از طریق درگاه در صورت پشتیبانی `PaymentGateway.refund` یا ثبت دستی `provider_ref`، به‌روزرسانی `payments.refunded_amount`/`refunded_at` و تغییر وضعیت پرداخت به `refunded` فقط در بازپرداخت کامل، ثبت رویداد سفارش، اعلان مشتری و ثبت ممیزی `refund.approved`/`refund.rejected`
+- **گزارش‌ها و خروجی CSV (فاز ۴):** نمای کلی درآمد/سفارش/فاکتور/قرارداد/بازپرداخت، گزارش فاکتورها، پرداخت‌ها و قراردادها با فیلتر بازه تاریخ، وضعیت، درگاه و جست‌وجو و صفحه‌بندی؛ درآمد خالص برابر پرداخت‌های موفق در بازه منهای بازپرداخت‌های تأییدشده در همان بازه و مطالبات معوق برابر جمع فاکتورهای صادرشده پرداخت‌نشده است. خروجی‌های CSV با `UTF-8 BOM`، escape استاندارد و محافظت در برابر تزریق فرمول صفحه‌گسترده تولید می‌شوند (مجوز `reports`)
+- **گزارش ممیزی (فاز ۴):** ثبت خودکار عملیات مدیریتی موفق (تغییر وضعیت سفارش، تأیید پرداخت، صدور/ابطال فاکتور، قرارداد، کاربران، نقش‌ها، تنظیمات و بازپرداخت‌ها) در `audit_logs` با کاربر، IP، User-Agent، موجودیت و متادیتا؛ مشاهده از `/api/v1/admin/audit-logs` با مجوز `settings`
+- **صف تولید اسناد (فاز ۴):** صف پایدار `document_jobs` با پردازش `FOR UPDATE SKIP LOCKED`، تلاش مجدد با backoff نمایی و worker داخل سرور؛ مقادیر `pdf_status` شامل `none`، `pending`، `ready`، `failed` و `unavailable`. تولید PDF ابتدا در همان درخواست تلاش می‌شود و در صورت خطا/نبود Chromium در صف ثبت می‌گردد؛ قرارداد امضاشده در بازتولید PDF تغییرناپذیر می‌ماند
+- **سخت‌سازی امنیتی (فاز ۴):** محدودیت نرخ اختصاصی برای OTP، امضای قرارداد، presign آپلود، دستیار، استعلام عمومی قرارداد، درخواست بازپرداخت و اتصال‌های SSE؛ escape کردن HTML در اسناد فاکتور/قرارداد؛ CSP سخت‌گیرانه‌تر Helmet؛ redact کردن فیلدهای حساس در Pino؛ شناسه درخواست؛ اعتبارسنجی سخت‌گیرانه متغیرهای تولید (رد SMS mock، OTP در dev، CORS wildcard و اعتبارنامه‌های پیش‌فرض MinIO)
+- **سئو و Moadian/CA (فاز ۴):** مسیرهای پویا `/robots.txt` و `/sitemap.xml` (و `/api/v1/seo/...`) بر اساس `SEO_INDEXING_ENABLED`؛ interface و پیاده‌سازی‌های Fake/Unconfigured برای مؤدیان و مرجع امضا با پرچم‌های `MOADIAN_ENABLED` و `SIGNATURE_AUTHORITY_ENABLED` بدون اتصال زنده
 - **زیرساخت:** لاگ ساختاریافته، Helmet، CORS، محدودیت نرخ مبتنی بر Redis، بررسی سلامت `/health` و `/health/live` و `/health/ready`، مستندات Swagger، مدیریت خطای یکپارچه با پیام فارسی و کد خطای انگلیسی
 
 ### مسیرهای اصلی
@@ -192,6 +220,25 @@ CI در `.github/workflows/ci.yml` سرویس‌های PostgreSQL و Redis را 
 | GET | `/api/v1/admin/contracts/:id/download` | دانلود سند قرارداد (مجوز `contracts`) |
 | POST | `/api/v1/admin/contracts/:id/regenerate` | بازتولید سند قرارداد (مجوز `contracts`) |
 | POST | `/api/v1/assistant/chat` | گفت‌وگو با دستیار هوشمند (SSE یا JSON با `stream=false` / `Accept: application/json`) |
+| GET | `/robots.txt`, `/sitemap.xml` | فایل‌های سئوی پویا (همچنین `/api/v1/seo/robots.txt` و `/api/v1/seo/sitemap.xml`) |
+| GET | `/api/v1/notifications` | فهرست اعلان‌های کاربر جاری با صفحه‌بندی و شمارنده خوانده‌نشده |
+| GET | `/api/v1/notifications/unread-count` | تعداد اعلان‌های خوانده‌نشده |
+| POST | `/api/v1/notifications/:id/read` | علامت‌گذاری یک اعلان به‌عنوان خوانده‌شده |
+| POST | `/api/v1/notifications/read-all` | علامت‌گذاری همه اعلان‌ها به‌عنوان خوانده‌شده |
+| GET | `/api/v1/notifications/stream` | جریان زنده SSE اعلان‌های کاربر |
+| GET | `/api/v1/orders/:id/events` | خط زمانی رویدادهای سفارش (مشتری صاحب سفارش یا مدیر مجاز) |
+| GET | `/api/v1/orders/:id/stream` | جریان زنده SSE رویدادهای سفارش |
+| POST | `/api/v1/orders/:id/payments/:paymentId/refunds` | ثبت درخواست بازپرداخت توسط مشتری |
+| GET | `/api/v1/refunds` | فهرست درخواست‌های بازپرداخت مشتری |
+| GET | `/api/v1/admin/refunds` | فهرست/فیلتر درخواست‌های بازپرداخت (مجوز `refunds`) |
+| POST | `/api/v1/admin/refunds/:id/approve` | تأیید بازپرداخت (خودکار درگاه یا دستی با `providerRef`) (مجوز `refunds`) |
+| POST | `/api/v1/admin/refunds/:id/reject` | رد بازپرداخت با دلیل (مجوز `refunds`) |
+| GET | `/api/v1/admin/reports/overview` | گزارش نمای کلی (مجوز `reports`) |
+| GET | `/api/v1/admin/reports/invoices` | گزارش فاکتورها (مجوز `reports`) |
+| GET | `/api/v1/admin/reports/payments` | گزارش پرداخت‌ها و درآمد خالص (مجوز `reports`) |
+| GET | `/api/v1/admin/reports/contracts` | گزارش قراردادها (مجوز `reports`) |
+| GET | `/api/v1/admin/reports/:kind/export` | خروجی CSV گزارش (`invoices` / `payments` / `contracts`) (مجوز `reports`) |
+| GET | `/api/v1/admin/audit-logs` | گزارش ممیزی مدیریتی با فیلتر و صفحه‌بندی (مجوز `settings`) |
 
 قالب خطاها به صورت `{ "error": { "code", "message", "details?" } }` است؛ `message` فارسی و `code` انگلیسی است.
 
@@ -201,10 +248,11 @@ CI در `.github/workflows/ci.yml` سرویس‌های PostgreSQL و Redis را 
 - `packages/shared/src/content.ts` — مقاله‌های پیش‌فرض وبلاگ برای seed اولیه
 - `packages/shared/src/schemas.ts` — اسکیمای Zod درخواست‌ها و پاسخ‌های API و تایپ‌های مشترک
 - `packages/shared/src/constants.ts` — نقش‌ها، مجوزها و برچسب‌های فارسی مجوزها، وضعیت‌ها و کاتالوگ پلن
-- `apps/api/src/db/schema.ts` — جداول Drizzle: نقش‌ها و مجوزها، کاربران، نشست‌ها، خدمات (با فیلدهای محتوا/سئو و حالت قیمت‌گذاری) و پرسش‌ها (با `option_impacts`)، پلن‌ها، برآوردها، سفارش‌ها و اقلام وابسته، پرداخت‌ها، فاکتورها و اقلام/شماره‌گذاری فاکتور، قراردادها و رویدادهای قرارداد و مقاله‌ها
+- `apps/api/src/db/schema.ts` — جداول Drizzle: نقش‌ها و مجوزها، کاربران، نشست‌ها، خدمات (با فیلدهای محتوا/سئو و حالت قیمت‌گذاری) و پرسش‌ها (با `option_impacts`)، پلن‌ها، برآوردها، سفارش‌ها و اقلام وابسته، پرداخت‌ها، فاکتورها و اقلام/شماره‌گذاری فاکتور، قراردادها و رویدادهای قرارداد، مقاله‌ها و جداول فاز ۴ شامل `notifications`، `order_events`، `audit_logs`، `payment_refunds` و `document_jobs`
 - `apps/api/drizzle/` — مهاجرت‌های SQL تولیدشده و قابل commit
-- `apps/api/src/services/` — منطق احراز هویت، کاتالوگ پویا، مقاله‌ها، نقش‌ها، کاربران، برآوردها، سفارش‌ها، پرداخت‌ها، فاکتورها، قراردادها و دستیار هوشمند
-- `apps/api/src/providers/` — انتزاع و پیاده‌سازی SMS، ذخیره‌سازی S3، درگاه‌های پرداخت، رندر PDF (`pdf/`) و سرویس هوش مصنوعی سازگار با OpenAI (`ai/`)
+- `apps/api/src/providers/` — انتزاع و پیاده‌سازی SMS، ذخیره‌سازی S3، درگاه‌های پرداخت، رندر PDF (`pdf/`)، سرویس هوش مصنوعی سازگار با OpenAI (`ai/`)، مؤدیان (`moadian/`) و مرجع امضا (`signature/`) با پیاده‌سازی‌های Fake/Unconfigured
+- `apps/api/src/db/migrate-cli.ts` و `apps/api/src/db/seed-cli.ts` — نسخه‌های CLI برای build تولیدی و اجرای migrate/seed در Docker
+- `apps/api/src/services/` — منطق احراز هویت، کاتالوگ پویا، مقاله‌ها، نقش‌ها، کاربران، برآوردها، سفارش‌ها، پرداخت‌ها، فاکتورها، قراردادها، دستیار هوشمند، اعلان‌ها، رویدادهای سفارش، بازپرداخت، گزارش‌ها، ممیزی، صف اسناد، رویدادها و سئو
 
 ### متغیرهای محیطی
 
@@ -215,15 +263,19 @@ CI در `.github/workflows/ci.yml` سرویس‌های PostgreSQL و Redis را 
 - `ENABLE_DOCS`، `TRUST_PROXY`، `SESSION_TTL_DAYS`
 - `OTP_TTL_SECONDS`، `OTP_RESEND_COOLDOWN_SECONDS`، `OTP_MAX_ATTEMPTS`، `OTP_RATE_LIMIT_MAX`، `OTP_RATE_LIMIT_WINDOW_SECONDS`، `EXPOSE_OTP_IN_DEV`
 - `SMS_PROVIDER` (`mock` | `kavenegar` | `farapayamak`) و کلیدهای مربوطه
-- `S3_ENDPOINT`، `S3_REGION`، `S3_ACCESS_KEY`، `S3_SECRET_KEY`، `S3_BUCKET`، `S3_FORCE_PATH_STYLE`، `S3_PUBLIC_URL`
+- `S3_ENDPOINT`، `S3_REGION`، `S3_ACCESS_KEY`، `S3_SECRET_KEY`، `S3_BUCKET`، `S3_FORCE_PATH_STYLE`، `S3_PUBLIC_URL` — در صورت تنظیم `S3_PUBLIC_URL`، API با endpoint داخلی کار می‌کند اما لینک‌های امضاشده آپلود/دانلود با مبدأ عمومی ساخته می‌شوند
 - `ZARINPAL_MERCHANT_ID`، `ZARINPAL_SANDBOX`، `IDPAY_MERCHANT_ID`، `IDPAY_SANDBOX`
 - `SEED_ADMIN_PHONE` (پیش‌فرض در توسعه: `09120000000`)
 - `SELLER_NAME`، `SELLER_LEGAL_NAME`، `SELLER_NATIONAL_ID`، `SELLER_ECONOMIC_CODE`، `SELLER_PHONE`، `SELLER_EMAIL`، `SELLER_WEBSITE`، `SELLER_ADDRESS`، `SELLER_POSTAL_CODE` — اطلاعات فروشنده در اسناد فاکتور و قرارداد
 - `INVOICE_TAX_RATE` (پیش‌فرض ۱۰)، `INVOICE_DUE_DAYS`، `INVOICE_NUMBER_PREFIX` (پیش‌فرض `INV`)
-- `PDF_RENDERER` (`auto` | `chromium` | `html`)، `PDF_CHROMIUM_PATH`، `PDF_TIMEOUT_MS` — در حالت `auto` در صورت نبود Chromium نسخه HTML قابل چاپ برگردانده می‌شود
+- `PDF_RENDERER` (`auto` | `chromium` | `none`)، `PDF_CHROMIUM_PATH`، `PDF_TIMEOUT_MS` — در حالت `auto` در صورت نبود Chromium نسخه HTML قابل چاپ برگردانده می‌شود
+- `REALTIME_ENABLED`، `SSE_HEARTBEAT_SECONDS`، `SSE_MAX_CONNECTIONS_PER_USER`، `SEO_INDEXING_ENABLED` — کنترل جریان‌های زنده SSE و ایندکس شدن سایت
+- `DOCUMENT_JOB_MAX_ATTEMPTS`، `DOCUMENT_JOB_POLL_MS`، `DOCUMENT_JOB_BACKOFF_SECONDS` — تنظیمات worker و صف تولید اسناد
+- `OTP_IP_RATE_LIMIT_MAX`، `UPLOAD_RATE_LIMIT_MAX`، `VERIFY_RATE_LIMIT_MAX` — سقف محدودیت نرخ مسیرهای حساس
+- `MOADIAN_ENABLED`، `SIGNATURE_AUTHORITY_ENABLED` — پرچم adapterهای مؤدیان و مرجع امضا (پیش‌فرض خاموش؛ اتصال زنده در این نمونه نیست)
 - `AI_BASE_URL`، `AI_MODEL`، `AI_API_KEY`، `AI_TIMEOUT_MS`، `AI_MAX_TOKENS`، `AI_TEMPERATURE`، `AI_RATE_LIMIT_MAX`، `AI_RATE_LIMIT_WINDOW_SECONDS` — در صورت خالی بودن کلید/مدل، دستیار با پاسخ‌های قاعده‌محور کار می‌کند
 
-در `NODE_ENV=production` استفاده از `SMS_PROVIDER=mock` یا `EXPOSE_OTP_IN_DEV=true` توسط اعتبارسنجی محیطی رد می‌شود.
+در `NODE_ENV=production` استفاده از `SMS_PROVIDER=mock`، `EXPOSE_OTP_IN_DEV=true`، `CORS_ORIGIN=*` یا اعتبارنامه‌های پیش‌فرض MinIO (`agency_minio` / `agency_minio_secret`) توسط اعتبارسنجی محیطی رد می‌شود. الگوی کامل متغیرهای تولیدی در `.env.production.example` و توضیح استقرار در [`docs/deployment.md`](docs/deployment.md) است.
 
 ## صفحات و مسیرهای فرانت‌اند
 
@@ -251,6 +303,9 @@ CI در `.github/workflows/ci.yml` سرویس‌های PostgreSQL و Redis را 
 - `/account/orders` و `/account/orders/:id` — فهرست و جزئیات سفارش‌ها، اقلام مالی، پاسخ‌های نیازسنجی، مراحل پروژه، پیام‌ها، آپلود/دانلود فایل‌ها، پرداخت دستی یا آنلاین و فاکتورها
 - `/account/contracts` — فهرست و جزئیات قراردادها، متن قرارداد، سابقه رویدادهای ممیزی، امضای الکترونیکی ساده با کد پیامکی، دانلود PDF/نسخه چاپی و پیوند استعلام عمومی
 - `/account/invoices` — فهرست و جزئیات فاکتورها با ریز اقلام، تفکیک مالیات بر ارزش افزوده و دانلود PDF/نسخه چاپی
+- `/account/refunds` — فهرست درخواست‌های بازپرداخت مشتری و وضعیت بررسی آن‌ها؛ ثبت درخواست جدید از بخش پرداخت‌های جزئیات سفارش
+- `/account/orders/:id` — افزون بر موارد قبلی، خط زمانی زنده رویدادهای سفارش (SSE با جایگزین polling) و دکمه درخواست بازپرداخت برای پرداخت‌های موفق را نمایش می‌دهد
+- اعلان‌ها در نوار بالا از سرور خوانده می‌شوند و با SSE به‌روز می‌شوند؛ در صورت قطع/غیرفعال‌بودن SSE به‌روزرسانی دوره‌ای جایگزین می‌شود
 - `/account/projects`، `/account/payments`، `/account/files`، `/account/messages`، `/account/profile` — همه بر اساس داده‌های واقعی حساب و ویرایش پروفایل از طریق API
 
 ### پنل مدیریت (`/admin`) — متصل به API و مبتنی بر مجوز
@@ -263,32 +318,38 @@ CI در `.github/workflows/ci.yml` سرویس‌های PostgreSQL و Redis را 
 - `/admin/projects` — ثبت درصد پیشرفت پروژه‌های در حال اجرا/تحویل‌شده در سرور
 - `/admin/contracts` — ایجاد قرارداد برای سفارش، ویرایش پیش‌نویس، ارسال برای امضا، لغو، دانلود/بازتولید سند و مشاهده رویدادهای ممیزی (مجوز `contracts`)
 - `/admin/invoices` — فهرست و فیلتر فاکتورها، صدور دستی برای سفارش، مشاهده جزئیات، دانلود/بازتولید سند و ابطال فاکتور (مجوز `invoices`)
+- `/admin/refunds` — فیلتر درخواست‌های بازپرداخت، مشاهده جزئیات پرداخت و سفارش، تأیید با بازپرداخت خودکار درگاه یا ثبت شناسه پیگیری دستی و رد با دلیل (مجوز `refunds`)
+- `/admin/reports` — تب‌های نمای کلی، فاکتورها، پرداخت‌ها و قراردادها با فیلتر بازه تاریخ/وضعیت/درگاه/جست‌وجو، کارت‌های خلاصه، صفحه‌بندی و دانلود خروجی CSV (مجوز `reports`)
+- `/admin/audit-logs` — گزارش ممیزی عملیات مدیریتی با فیلتر عملیات، نوع موجودیت، بازه تاریخ و صفحه‌بندی (مجوز `settings`)
 - `/admin/services` — ایجاد خدمت جدید، ویرایش عنوان/عنوان کوتاه/دسته/توضیح/شعار/توضیح کامل/مزیت‌ها/آیکون/فیلدهای سئو/نوع تعرفه/حالت قیمت‌گذاری/وضعیت و حذف خدمات سفارشی (مجوز `services`)
 - `/admin/pricing` — ویرایش تعرفه پایه خدمات، ایجاد پلن جدید و ویرایش/حذف پلن‌های سفارشی (مجوز `pricing`)
 - `/admin/wizard` — مدیریت پرسش‌های نیازسنجی هر خدمت، اثر قیمت پرسش‌های عددی، اثر قیمت گزینه‌های انتخابی و حذف پرسش‌های سفارشی (مجوز `wizard`)
 - `/admin/content` — مدیریت مقاله‌ها، وضعیت انتشار، نامک، خلاصه و بخش‌های متن (مجوز `content`)
 - `/admin/roles` — مدیریت نقش‌ها، مجوزها و ساخت نقش سفارشی (مجوز `roles` برای تغییر؛ `roles` یا `users` برای مشاهده)
 - `/admin/users` — جست‌وجو، فیلتر، صفحه‌بندی و ویرایش نام، نقش و وضعیت فعال‌بودن کاربران (مجوز `users`)
-- `/admin/settings` — وضعیت سرویس‌ها و پاک‌سازی کلیدهای قدیمی مرورگر و اعلان‌های خوانده‌شده بدون حذف داده‌های سرور
+- `/admin/settings` — وضعیت سرویس‌ها و پاک‌سازی کلیدهای قدیمی نمایشی مرورگر (و وضعیت اعلان محلی نسخه‌های قبل) بدون حذف داده‌های سرور
 
 ## ماژول‌های داده فرانت‌اند
 
 - `apps/web/src/data/pricing.ts` — بازصدور موتور قیمت‌گذاری از `@agency/shared/pricing`
 - `apps/web/src/data/siteContent.ts` — محتوای تحریریه‌ای خدمات پیش‌فرض و تبدیل خدمات API به مدل نمایشی (`toMarketingService`) با پشتیبانی از محتوای سفارشی، آیکون جایگزین و فیلدهای سئو؛ نمونه‌کارها و پرسش‌های متداول
 - `apps/web/src/data/billing.ts` — برچسب/رنگ وضعیت فاکتور و قرارداد، برچسب رویدادهای قرارداد، باز کردن لینک دانلود و قالب‌بندی نرخ مالیات
-- `apps/web/src/data/portalOrder.ts` — مدل `PortalOrder` و آداپتور `toPortalOrder` برای تبدیل سفارش‌های API به نمای پنل‌ها، فرمت‌کننده‌های پول/تاریخ/حجم فایل و برچسب‌های وضعیت پرداخت
+- `apps/web/src/data/portalOrder.ts` — مدل `PortalOrder` و آداپتور `toPortalOrder` برای تبدیل سفارش‌های API به نمای پنل‌ها (شامل `refundedAmount`/`refundedAt` پرداخت‌ها و رویدادهای خط زمانی سفارش)، فرمت‌کننده‌های پول/تاریخ/حجم فایل و برچسب‌های وضعیت پرداخت
 - `apps/web/src/data/orderAnswers.ts` — گروه‌بندی پاسخ‌های نیازسنجی برای نمایش در پنل‌ها (`describeOrderAnswers`)
 - `apps/web/src/data/orderWorkflow.ts` — نگاشت درصد پیشرفت به وضعیت سفارش
 - `apps/web/src/data/storageKeys.ts` — کلیدهای `localStorage` و `clearLocalBrowserData()` برای پاک‌سازی کلیدهای محلی/قدیمی
+- `apps/web/src/data/seo.ts` — متادیتای مسیرهای ثابت، JSON-LD صفحه اصلی، مسیرهای پویا و کمک‌تابع کوتاه‌سازی توضیحات سئو
+- `apps/web/src/lib/api/client.ts` — کلاینت API شامل `apiSseRequest` برای SSE مبتنی بر fetch با هدر Authorization و `Last-Event-ID`، `parseSseBlock` و `apiDownload` برای دریافت امن فایل با هدر نشست
 - `apps/web/src/data/siteConfig.ts` — نام برند، ایمیل تماس و شبکه‌های اجتماعی
 - `apps/web/src/lib/orderFilters.ts` — فیلترها و مرتب‌سازی خالص سفارش‌ها برای پنل مدیریت
+- `apps/web/src/hooks/useSseStream.ts`، `useNotifications.ts`، `useOrderStream.ts`، `useRefunds.ts`، `useAdminReports.ts`، `useSeo.ts` و `useFocusTrap.ts` — هوک‌های جریان زنده/اعلان، سفارش، بازپرداخت، گزارش‌ها، سئو و دسترس‌پذیری فوکوس
 
 ### کلیدهای ذخیره‌سازی مرورگر
 
 - `agency-theme` — انتخاب تم روشن/تاریک
 - `agency-session` — توکن نشست API پس از ورود با کد یک‌بارمصرف
 - `agency-estimate-draft` — پیش‌نویس ویزارد برآورد در `sessionStorage` (برای بازیابی پس از ورود)
-- `agency-notifications-read` — شناسه اعلان‌های خوانده‌شده
+- `agency-notifications-read` — کلید قدیمی شناسه اعلان‌های خوانده‌شده که فقط برای پاک‌سازی نگه داشته شده است (اعلان‌ها اکنون روی سرور ذخیره می‌شوند)
 - کلیدهای قدیمی نسخه‌های نمایشی (`agency-demo-*` و `agency-admin-*`) فقط برای پاک‌سازی در تنظیمات شناسایی می‌شوند و دیگر داده‌ای در آن‌ها ذخیره نمی‌شود
 
 ## پایدارسازی فاز صفر
@@ -299,8 +360,8 @@ CI در `.github/workflows/ci.yml` سرویس‌های PostgreSQL و Redis را 
 - اتصال پرسش‌های سفارشی عددی دارای «اثر قیمت» به محاسبه (پرسش‌های متنی و انتخابی سفارشی در ویزارد ثبت و در پاسخ‌های سفارش ذخیره می‌شوند، اما مبلغ را تغییر نمی‌دهند)
 - شکستن فایل‌های بزرگ `AdminPortal.tsx`، `CustomerPortal.tsx`، `MarketingPages.tsx` و `PhaseSixTools.tsx` به ماژول‌های کوچک‌تر
 - افزودن `ErrorBoundary` دور کل برنامه و نمایش پیام خطای قابل‌بازیابی
-- رفع پرش تم در بارگذاری اولیه (FOUC): اسکریپت inline در `index.html` تم را پیش از رندر React تنظیم می‌کند و `meta[name="theme-color"]` با تم هم‌گام می‌شود
-- افزایش نسخه کش Service Worker به `digital-agency-demo-v2`
+- رفع پرش تم در بارگذاری اولیه (FOUC): اسکریپت `public/theme-init.js` تم را پیش از رندر React تنظیم می‌کند و `meta[name="theme-color"]` با تم هم‌گام می‌شود (در فاز ۴ به فایل خارجی منتقل شد تا CSP سخت‌گیرانه بدون inline script ممکن باشد)
+- نسخه کش Service Worker در فاز ۴ به `digital-agency-demo-v4` ارتقا یافت و کش کردن `/api/`، SSE و پاسخ‌های دارای هدر Authorization ممنوع شد
 - حذف ایمیل و شبکه‌های اجتماعی جعلی؛ اطلاعات تماس از `siteConfig` خوانده می‌شود
 - مرکزیت پاک‌سازی داده‌های محلی مرورگر در `/admin/settings` با `clearLocalBrowserData()`
 
@@ -310,21 +371,25 @@ CI در `.github/workflows/ci.yml` سرویس‌های PostgreSQL و Redis را 
 - **شبکه‌های اجتماعی:** آرایه `socialLinks` در `apps/web/src/data/siteConfig.ts` ابتدا خالی است تا لینک واقعی اضافه شود.
 - **نام برند:** «استودیو دیجیتال» یک نام نمایشی است؛ برای انتشار واقعی در `siteConfig`، `package.json`، `index.html` و `manifest.webmanifest` جایگزین شود.
 - **SPA fallback:** روی هاست باید همه مسیرهای ناشناخته (مانند `/services/...`، `/portfolio/...`، `/admin/...`) به `index.html` بازنویسی شوند.
-- **فونت:** Vazirmatn از Google Fonts بارگیری می‌شود؛ برای اجرای کاملاً آفلاین یا مطابق شبکه هدف، فونت را به‌صورت محلی در پروژه قرار دهید.
+- **فونت:** Vazirmatn به‌صورت self-host از `apps/web/public/fonts/Vazirmatn-wght.woff2` بارگذاری می‌شود و `index.html` آن را preload می‌کند؛ درخواست خارجی به Google Fonts وجود ندارد.
+- **Nginx و امنیت:** فایل `apps/web/nginx.conf` مسیرهای SPA، پروکسی `/api/` و SSE، `/robots.txt` و `/sitemap.xml`، کش دارایی‌ها و هدرهای امنیتی/CSP را تنظیم می‌کند. اگر مبدأ S3 خارجی دارید، آن را به `connect-src` اضافه کنید.
+- **استقرار:** برای محیط تولید از `docker-compose.prod.yml` و `.env.production.example` طبق `docs/deployment.md` استفاده کنید؛ سرویس `migrate` و سپس `seed` (با profile ابزارها) را اجرا کنید.
 - **محتوا:** نمونه‌کارها (دُرسا، آرنیکا، ویرا، راوا، NOVA و مهر) مفهومی هستند و سوابق واقعی مشتری محسوب نمی‌شوند. متن مقاله‌های وبلاگ در پنل مدیریت به صورت بخش‌های ساختاریافته (عنوان و متن) ویرایش می‌شود.
 - **بک‌اند:** برای محیط واقعی، `NODE_ENV=production`، `SMS_PROVIDER` واقعی (کاوه‌نگار یا فراپیامک)، `EXPOSE_OTP_IN_DEV=false`، کلیدهای S3 و اطلاعات درگاه پرداخت را تنظیم کنید. درگاه‌ها گزینه sandbox دارند.
 
 ## محدودیت‌های نسخه فعلی
 
-- شناسه هفت خدمت و سه پلن ثابت است؛ پنل مدیریت امکان ویرایش مشخصات، تعرفه و وضعیت آن‌ها را دارد اما ساخت خدمت یا پلن جدید در این فاز وجود ندارد.
+- شناسه هفت خدمت پیش‌فرض و سه پلن پیش‌فرض برای سازگاری ثابت‌اند، اما پنل مدیریت امکان ساخت خدمت و پلن جدید با شناسه یکتا را دارد و موارد پیش‌فرض قابل حذف نیستند.
 - مشتریان در پنل مدیریت بر اساس سفارش‌های ثبت‌شده گروه‌بندی می‌شوند؛ مدیریت کاربران از `/admin/users` انجام می‌شود و کاربران بدون سفارش در فهرست مشتریان دیده نمی‌شوند.
 - آپلود فایل از طریق لینک امضاشده روی S3/MinIO و دانلود با لینک موقت انجام می‌شود؛ برای اجرای محلی باید MinIO در دسترس باشد و CORS آن برای مبدأ فرانت‌اند تنظیم شود.
-- قراردادها در پنل مشتری فقط در صورت وجود قرارداد نمایش داده می‌شوند و ایجاد/امضای آن‌ها پیاده‌سازی نشده است؛ امضای دیجیتال، PDF قرارداد و اعتبار حقوقی در فاز بعدی برنامه‌ریزی شده است.
-- فاکتورهای ایجادشده پس از پرداخت، فاکتور داخلی ساده هستند و اعتبار مالیاتی یا اتصال به سامانه مؤدیان ندارند.
-- دستیار هوشمند و اعلان‌ها در فرانت‌اند همچنان قاعده‌محور و محلی هستند؛ PDF گزارش‌ها و دستیار AI واقعی هنوز پیاده‌سازی نشده‌اند.
+- قراردادها با امضای الکترونیکی ساده مبتنی بر کد پیامکی و تولید PDF/HTML قابل چاپ پیاده‌سازی شده‌اند؛ امضای مطمئن/گواهی‌شده با CA و اعتبار حقوقی مستقل خارج از دامنه این نمونه است.
+- فاکتورها داخلی هستند و اعتبار مالیاتی یا اتصال زنده به سامانه مؤدیان ندارند؛ adapter مؤدیان فقط interface و پیاده‌سازی Fake/Unconfigured با پرچم خاموش دارد.
+- اعلان‌ها و رویدادهای سفارش روی سرور و از طریق SSE (با جایگزین polling) هستند؛ دستیار هوشمند در صورت تنظیم `AI_API_KEY` و `AI_MODEL` به سرویس سازگار با OpenAI متصل می‌شود و در غیر این صورت پاسخ‌های قاعده‌محور ارائه می‌دهد. گزارش‌های PDF هنوز تولید نمی‌شوند و خروجی گزارش‌ها CSV است.
 - اعداد و تعرفه‌های قیمت‌گذاری نمونه‌اند و تعرفه واقعی بازار یا پیشنهاد قطعی محسوب نمی‌شوند.
-- PWA فقط پوسته استاتیک را کش می‌کند و همگام‌سازی پس‌زمینه، Push Notification یا ارسال فرم آفلاین ندارد. Service Worker فقط در build تولیدی ثبت می‌شود.
-- تست واقعی با سرویس‌های خارجی (MinIO، زرین‌پال، آیدی‌پی، کاوه‌نگار و فراپیامک) در CI انجام نمی‌شود و providerها با تست‌های واحد و پیاده‌سازی‌های جعلی پوشش داده شده‌اند؛ برای محیط واقعی باید اعتبارنامه‌های تولیدی درگاه پرداخت و S3 پیکربندی شود.
+- PWA فقط پوسته استاتیک، فونت و دارایی‌های build را کش می‌کند و `/api/`، SSE و پاسخ‌های احراز هویت‌شده را هرگز کش نمی‌کند؛ همگام‌سازی پس‌زمینه، Push Notification یا ارسال فرم آفلاین ندارد. Service Worker فقط در build تولیدی ثبت می‌شود.
+- تست واقعی با سرویس‌های خارجی (MinIO، زرین‌پال، آیدی‌پی، کاوه‌نگار و فراپیامک) در CI انجام نمی‌شود و providerها با تست‌های واحد و پیاده‌سازی‌های جعلی پوشش داده شده‌اند؛ برای محیط واقعی باید اعتبارنامه‌های تولیدی درگاه پرداخت، S3، پیامک و دامنه پیکربندی شود.
+- تولید PDF در محیط بدون Chromium به نسخه HTML قابل چاپ برمی‌گردد و `pdf_status` مقدار `unavailable` می‌گیرد؛ image API دارای Chromium و فونت‌های فارسی است. تست‌های E2E در CI با Chromium اجرا می‌شوند و در محیط محلی نیاز به نصب مرورگر Playwright دارند.
+- بازپرداخت خودکار فقط برای درگاه‌هایی فعال است که قابلیت `refund` را پیاده‌سازی کرده‌اند؛ برای سایر درگاه‌ها مدیر باید شناسه پیگیری بازپرداخت دستی را وارد کند. درگاه‌های واقعی و تولیدی باید خارج از این نمونه پیکربندی و تست شوند.
 
 ## ساختار پروژه
 
@@ -338,14 +403,15 @@ apps/
       config/env.ts         # اعتبارسنجی متغیرهای محیطی
       db/                   # schema، client، migrate و seed
       lib/                  # خطاها، رمزنگاری، کلیدهای Redis و ابزارهای HTTP
-      providers/            # SMS، S3 و درگاه‌های پرداخت
+      providers/            # SMS، S3، درگاه‌های پرداخت، PDF، هوش مصنوعی، مؤدیان و مرجع امضا
       routes/               # مسیرهای API
       services/             # منطق کسب‌وکار
       test/                 # راه‌اندازی تست و helperها
   web/
-    public/                 # Service Worker، manifest و آیکون‌ها
+    public/                 # Service Worker امن، manifest، آیکون‌ها، فونت Vazirmatn و theme-init.js
+    e2e/                    # تست‌های Playwright
     src/
-      App.tsx               # مسیریابی دستی بر اساس pathname، محافظت از مسیرهای حساب/مدیریت و تم
+      App.tsx               # مسیریابی دستی بر اساس pathname، بارگذاری تنبل صفحات، Suspense/ErrorBoundary، سئوی مسیر و تم
       main.tsx              # ریشه React، QueryClientProvider، AuthProvider، ErrorBoundary و ثبت Service Worker
       styles.css
       auth/                 # AuthProvider، AuthContext، useAuth و محافظ‌های RequireAuth/RequireAdmin
@@ -359,11 +425,18 @@ packages/
     src/                    # pricing، constants، schemas و phone
 ```
 
-
 ## دامنه و محدودیت‌های فاز ۳
 
 - **فاکتور داخلی، نه مؤدیان:** فاکتورها برای نیاز داخلی استودیو و نمایش به مشتری صادر می‌شوند؛ اتصال زنده به سامانه مؤدیان مالیاتی و دریافت شناسه یکتای رسمی پیاده‌سازی نشده است.
 - **امضای الکترونیکی ساده:** امضا با کد یک‌بارمصرف پیامکی و ثبت سابقه ممیزی (زمان، IP، User-Agent، هش SHA-256) انجام می‌شود و امضای الکترونیکی مطمئن یا گواهی‌شده با مرجع صدور گواهی (CA) نیست. نسخه امضاشده غیرقابل ویرایش است.
-- **PDF و Chromium:** تولید PDF به Chromium/Playwright نیاز دارد. در حالت پیش‌فرض `PDF_RENDERER=auto`، اگر Chromium در دسترس نباشد سند به صورت HTML قابل چاپ با همان محتوا ارائه می‌شود.
+- **PDF و Chromium:** تولید PDF به Chromium نیاز دارد. در حالت پیش‌فرض `PDF_RENDERER=auto`، اگر Chromium در دسترس نباشد سند به صورت HTML قابل چاپ با همان محتوا ارائه می‌شود.
 - **هوش مصنوعی:** دستیار به هر سرویس سازگار با OpenAI متصل می‌شود. بدون `AI_API_KEY`/`AI_MODEL` یا در صورت خطای سرویس، پاسخ‌های قاعده‌محور داخلی جایگزین می‌شوند و اطلاعات حساس پیش از ارسال به سرویس حذف می‌گردد.
 - **کاتالوگ پویا:** شناسه خدمات و پلن‌های پیش‌فرض برای سازگاری با داده‌های قبلی ثابت و غیرقابل حذف‌اند؛ موارد سفارشی با شناسه یکتا ساخته می‌شوند و حذف موارد دارای سابقه استفاده مسدود است.
+
+## دامنه و محدودیت‌های فاز ۴
+
+- **مؤدیان و CA:** فقط interface/adapter با پیاده‌سازی‌های Fake/Unconfigured و پرچم‌های `MOADIAN_ENABLED`/`SIGNATURE_AUTHORITY_ENABLED` اضافه شده است؛ هیچ فراخوانی زنده یا اعتبارنامه واقعی در این نسخه وجود ندارد.
+- **Realtime:** جریان‌ها با SSE روی fetch و هدر Authorization کار می‌کنند و به Redis Pub/Sub برای fan-out وابسته‌اند. در نبود Redis یا غیرفعال‌بودن realtime، فرانت‌اند به polling دوره‌ای برمی‌گردد. داشبورد `/metrics` پیاده‌سازی نشده و پایش بر لاگ ساختاریافته، شناسه درخواست و healthcheckها تکیه دارد.
+- **گزارش‌ها:** خروجی گزارش‌ها CSV است و گزارش PDF در این فاز نیست؛ درآمد خالص بر اساس تاریخ پرداخت و تاریخ بررسی بازپرداخت در بازه محاسبه می‌شود.
+- **امنیت استقرار:** CSP و هدرهای Nginx در `apps/web/nginx.conf` قرار دارند و باید با دامنه S3/درگاه واقعی هم‌خوان شوند؛ Helmet روی پاسخ‌های API اعمال می‌شود. درگاه پرداخت و S3 تولیدی، پیامک واقعی و TLS باید توسط اپراتور تنظیم شوند.
+- **Playwright:** تست‌های E2E در job جداگانه CI با Chromium اجرا می‌شوند؛ PDF در تست‌های واحد با `FakePdfRenderer` و در E2E با `PDF_RENDERER=none` پوشش داده می‌شود.

@@ -1,7 +1,11 @@
 import { defineConfig } from 'tsup'
 
 export default defineConfig({
-  entry: ['src/server.ts'],
+  entry: {
+    server: 'src/server.ts',
+    'migrate-cli': 'src/db/migrate-cli.ts',
+    'seed-cli': 'src/db/seed-cli.ts',
+  },
   format: ['esm'],
   target: 'node20',
   outDir: 'dist',

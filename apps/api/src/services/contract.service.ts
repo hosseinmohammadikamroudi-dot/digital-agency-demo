@@ -12,7 +12,7 @@ import {
   type OrderCustomer,
 } from '@agency/shared'
 import { createHash } from 'node:crypto'
-import { and, asc, count, desc, eq } from 'drizzle-orm'
+import { and, asc, count, desc, eq, ilike, or, type SQL } from 'drizzle-orm'
 import {
   contractEvents,
   contracts,
@@ -36,6 +36,9 @@ import type { AuthContext, RequestMeta } from './auth.service'
 import { hasPermission } from './auth.service'
 import type { AppDeps } from './context'
 import { renderContractHtml } from './contractDocument'
+import { completeDocumentJob, enqueueDocumentJob, scheduleDocumentFailure } from './document-queue.service'
+import { notifyAdmins, notifyOrderCustomer } from './notifications.service'
+import { insertOrderEvent, publishOrderEvent, recordOrderEvent } from './order-events.service'
 
 function iso(date: Date): string {
   return date.toISOString()
@@ -57,6 +60,9 @@ export function toContractDto(row: ContractRow): Contract {
     signerName: row.signerName,
     signerPhone: row.signerPhone,
     pdfAvailable: Boolean(row.pdfKey),
+    pdfStatus: row.pdfStatus,
+    pdfError: row.pdfError,
+    templateVersion: row.templateVersion,
     pdfGeneratedAt: isoNullable(row.pdfGeneratedAt),
     signedAt: isoNullable(row.signedAt),
     sentAt: isoNullable(row.sentAt),
@@ -277,7 +283,11 @@ export async function ensureContractDocument(
   contract: ContractRow,
   options: { force?: boolean; actorUserId?: string | null } = {},
 ): Promise<ContractDocumentInfo | null> {
-  if (!options.force && contract.pdfKey) {
+  const staleSignedPreview = contract.status === 'signed' && contract.pdfStatus !== 'ready'
+  if (!options.force && contract.pdfKey && !staleSignedPreview) {
+    if (contract.pdfStatus !== 'ready' || contract.pdfError) {
+      await deps.db.update(contracts).set({ pdfStatus: 'ready', pdfError: null }).where(eq(contracts.id, contract.id))
+    }
     return { key: contract.pdfKey, format: contract.pdfKey.endsWith('.html') ? 'html' : 'pdf' }
   }
   const detail = await loadContractDetail(deps, contract)
@@ -304,18 +314,49 @@ export async function ensureContractDocument(
   try {
     await deps.storage.putObject({ key, body: payload, contentType })
   } catch {
+    await deps.db
+      .update(contracts)
+      .set({ pdfStatus: 'unavailable', pdfError: 'storage_unavailable', updatedAt: new Date() })
+      .where(eq(contracts.id, contract.id))
     return null
   }
   const now = new Date()
   await deps.db
     .update(contracts)
-    .set({ pdfKey: key, pdfGeneratedAt: now, updatedAt: now })
+    .set({ pdfKey: key, pdfGeneratedAt: now, pdfStatus: 'ready', pdfError: null, updatedAt: now })
     .where(eq(contracts.id, contract.id))
   await logContractEvent(deps, contract.id, 'pdf_generated', {
     actorUserId: options.actorUserId ?? null,
     metadata: { format },
   })
   return { key, format }
+}
+
+export async function generateContractDocumentForJob(
+  deps: AppDeps,
+  contract: ContractRow,
+  jobId: string | null,
+  options: { force?: boolean; actorUserId?: string | null } = {},
+): Promise<ContractDocumentInfo | null> {
+  const force = options.force ?? contract.status === 'signed'
+  const document = await ensureContractDocument(deps, contract, { ...options, force })
+  if (document) {
+    await completeDocumentJob(deps.db, jobId)
+    await recordOrderEvent(deps, {
+      orderId: contract.orderId,
+      type: 'document_generated',
+      metadata: { entityType: 'contract', entityId: contract.id, format: document.format, jobId },
+    }).catch(() => null)
+    return document
+  }
+  await scheduleDocumentFailure(deps.db, {
+    jobId,
+    entityType: 'contract',
+    entityId: contract.id,
+    error: 'document_generation_unavailable',
+    backoffSeconds: deps.config.DOCUMENT_JOB_BACKOFF_SECONDS,
+  })
+  return null
 }
 
 async function downloadContract(
@@ -384,10 +425,16 @@ async function queryContractList(
   filters: ContractListQuery,
   scopeUserId?: string,
 ): Promise<{ items: ContractListItem[]; total: number; page: number; pageSize: number }> {
-  const conditions = []
+  const conditions: SQL[] = []
   if (scopeUserId) conditions.push(eq(orders.userId, scopeUserId))
   if (filters.status) conditions.push(eq(contracts.status, filters.status))
+  if (filters.pdfStatus) conditions.push(eq(contracts.pdfStatus, filters.pdfStatus))
   if (filters.orderId) conditions.push(eq(contracts.orderId, filters.orderId))
+  if (filters.query) {
+    const pattern = `%${filters.query}%`
+    const search = or(ilike(contracts.title, pattern), ilike(orders.code, pattern), ilike(orders.title, pattern))
+    if (search) conditions.push(search)
+  }
   const whereClause = conditions.length > 0 ? and(...conditions) : undefined
 
   const [countRow] = await deps.db
@@ -465,7 +512,7 @@ export async function createContract(
   const contentHash = computeContractHash({ title: input.title, body, snapshot })
   const now = new Date()
 
-  const contract = await deps.db.transaction(async (tx) => {
+  const { contract, eventRow } = await deps.db.transaction(async (tx) => {
     const [created] = await tx
       .insert(contracts)
       .values({
@@ -487,9 +534,16 @@ export async function createContract(
       userAgent: meta.userAgent ?? null,
       metadata: { contentHash },
     })
-    return created
+    const orderEvent = await insertOrderEvent(tx, {
+      orderId: order.id,
+      type: 'contract_created',
+      actorUserId: auth.user.id,
+      metadata: { contractId: created.id, title: created.title, contentHash },
+    })
+    return { contract: created, eventRow: orderEvent }
   })
 
+  await publishOrderEvent(deps, eventRow)
   return loadContractDetail(deps, contract)
 }
 
@@ -510,7 +564,16 @@ export async function updateContract(
   const contentHash = computeContractHash({ title, body, snapshot })
   const [updated] = await deps.db
     .update(contracts)
-    .set({ title, body, contentHash, updatedAt: new Date() })
+    .set({
+      title,
+      body,
+      contentHash,
+      pdfKey: null,
+      pdfGeneratedAt: null,
+      pdfStatus: 'none',
+      pdfError: null,
+      updatedAt: new Date(),
+    })
     .where(eq(contracts.id, contract.id))
     .returning()
   await logContractEvent(deps, contract.id, 'updated', {
@@ -539,17 +602,38 @@ export async function sendContract(
     return loadContractDetail(deps, contract)
   }
   const now = new Date()
-  const [updated] = await deps.db
-    .update(contracts)
-    .set({ status: 'pending_signature', sentAt: now, updatedAt: now })
-    .where(eq(contracts.id, contract.id))
-    .returning()
-  await logContractEvent(deps, contract.id, 'sent', {
-    actorUserId: auth.user.id,
-    ip: meta.ip ?? null,
-    userAgent: meta.userAgent ?? null,
-    metadata: { contentHash: contract.contentHash },
+  const { updated, eventRow, jobId } = await deps.db.transaction(async (tx) => {
+    const [row] = await tx
+      .update(contracts)
+      .set({ status: 'pending_signature', sentAt: now, updatedAt: now })
+      .where(eq(contracts.id, contract.id))
+      .returning()
+    await tx.insert(contractEvents).values({
+      contractId: contract.id,
+      type: 'sent',
+      actorUserId: auth.user.id,
+      ip: meta.ip ?? null,
+      userAgent: meta.userAgent ?? null,
+      metadata: { contentHash: contract.contentHash },
+    })
+    const orderEvent = await insertOrderEvent(tx, {
+      orderId: contract.orderId,
+      type: 'contract_sent',
+      actorUserId: auth.user.id,
+      metadata: { contractId: contract.id, title: contract.title },
+    })
+    const documentJobId = await enqueueDocumentJob(tx, 'contract', contract.id, deps.config.DOCUMENT_JOB_MAX_ATTEMPTS)
+    return { updated: row, eventRow: orderEvent, jobId: documentJobId }
   })
+  await publishOrderEvent(deps, eventRow)
+  await notifyOrderCustomer(deps, contract.orderId, {
+    type: 'contract',
+    title: 'قرارداد آماده امضا است',
+    body: `قرارداد «${contract.title}» برای امضای الکترونیکی ارسال شد.`,
+    href: '/account/contracts',
+    metadata: { contractId: contract.id, orderId: contract.orderId },
+  }).catch(() => null)
+  await generateContractDocumentForJob(deps, updated, jobId, { actorUserId: auth.user.id }).catch(() => null)
   return loadContractDetail(deps, updated)
 }
 
@@ -567,17 +651,36 @@ export async function cancelContract(
     return loadContractDetail(deps, contract)
   }
   const now = new Date()
-  const [updated] = await deps.db
-    .update(contracts)
-    .set({ status: 'cancelled', cancelledAt: now, updatedAt: now })
-    .where(eq(contracts.id, contract.id))
-    .returning()
-  await logContractEvent(deps, contract.id, 'cancelled', {
-    actorUserId: auth.user.id,
-    ip: meta.ip ?? null,
-    userAgent: meta.userAgent ?? null,
-    metadata: {},
+  const { updated, eventRow } = await deps.db.transaction(async (tx) => {
+    const [row] = await tx
+      .update(contracts)
+      .set({ status: 'cancelled', cancelledAt: now, updatedAt: now })
+      .where(eq(contracts.id, contract.id))
+      .returning()
+    await tx.insert(contractEvents).values({
+      contractId: contract.id,
+      type: 'cancelled',
+      actorUserId: auth.user.id,
+      ip: meta.ip ?? null,
+      userAgent: meta.userAgent ?? null,
+      metadata: {},
+    })
+    const orderEvent = await insertOrderEvent(tx, {
+      orderId: contract.orderId,
+      type: 'contract_cancelled',
+      actorUserId: auth.user.id,
+      metadata: { contractId: contract.id, title: contract.title },
+    })
+    return { updated: row, eventRow: orderEvent }
   })
+  await publishOrderEvent(deps, eventRow)
+  await notifyOrderCustomer(deps, contract.orderId, {
+    type: 'contract',
+    title: 'قرارداد لغو شد',
+    body: `قرارداد «${contract.title}» لغو شد.`,
+    href: '/account/contracts',
+    metadata: { contractId: contract.id, orderId: contract.orderId },
+  }).catch(() => null)
   return loadContractDetail(deps, updated)
 }
 
@@ -728,7 +831,7 @@ export async function confirmContractSign(
   const now = new Date()
   const snapshot = normalizeSnapshot(contract.snapshot)
   const contentHash = computeContractHash({ title: contract.title, body: contract.body, snapshot })
-  const signed = await deps.db.transaction(async (tx) => {
+  const { signed, eventRow, jobId } = await deps.db.transaction(async (tx) => {
     const [updated] = await tx
       .update(contracts)
       .set({
@@ -756,10 +859,40 @@ export async function confirmContractSign(
         signerName: stored.signerName || auth.user.fullName || 'امضاکننده',
       },
     })
-    return updated
+    const orderEvent = await insertOrderEvent(tx, {
+      orderId: contract.orderId,
+      type: 'contract_signed',
+      actorUserId: auth.user.id,
+      metadata: {
+        contractId: contract.id,
+        title: contract.title,
+        contentHash,
+        signerName: stored.signerName || auth.user.fullName || 'امضاکننده',
+      },
+    })
+    const documentJobId = await enqueueDocumentJob(tx, 'contract', contract.id, deps.config.DOCUMENT_JOB_MAX_ATTEMPTS)
+    return { signed: updated, eventRow: orderEvent, jobId: documentJobId }
   })
 
-  await ensureContractDocument(deps, signed, { force: true, actorUserId: auth.user.id }).catch(() => null)
+  await publishOrderEvent(deps, eventRow)
+  await notifyOrderCustomer(deps, contract.orderId, {
+    type: 'contract',
+    title: 'قرارداد امضا شد',
+    body: `قرارداد «${contract.title}» با موفقیت امضا شد.`,
+    href: '/account/contracts',
+    metadata: { contractId: contract.id, orderId: contract.orderId },
+  }).catch(() => null)
+  await notifyAdmins(deps, 'contracts', {
+    type: 'contract',
+    title: 'قرارداد امضا شد',
+    body: `قرارداد «${contract.title}» توسط مشتری امضا شد.`,
+    href: '/admin/contracts',
+    metadata: { contractId: contract.id, orderId: contract.orderId },
+  }).catch(() => null)
+  await generateContractDocumentForJob(deps, signed, jobId, {
+    force: true,
+    actorUserId: auth.user.id,
+  }).catch(() => null)
   const fresh = await findContractById(deps, contract.id)
   return loadContractDetail(deps, fresh)
 }

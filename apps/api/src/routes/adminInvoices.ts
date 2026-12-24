@@ -9,6 +9,7 @@ import {
 import type { FastifyInstance } from 'fastify'
 import type { ZodTypeProvider } from 'fastify-type-provider-zod'
 import { z } from 'zod'
+import { requireAuth } from '../lib/http'
 import {
   createInvoiceByAdmin,
   downloadInvoiceForAdmin,
@@ -63,7 +64,7 @@ export function registerAdminInvoiceRoutes(app: FastifyInstance): void {
       },
     },
     async (request, reply) => {
-      const invoice = await createInvoiceByAdmin(app.deps, request.body)
+      const invoice = await createInvoiceByAdmin(app.deps, request.body, requireAuth(request))
       return reply.code(201).send({ invoice })
     },
   )
@@ -127,7 +128,9 @@ export function registerAdminInvoiceRoutes(app: FastifyInstance): void {
         },
       },
     },
-    async (request) => ({ invoice: await regenerateInvoiceDocument(app.deps, request.params.id) }),
+    async (request) => ({
+      invoice: await regenerateInvoiceDocument(app.deps, request.params.id),
+    }),
   )
 
   server.post(
@@ -148,6 +151,6 @@ export function registerAdminInvoiceRoutes(app: FastifyInstance): void {
         },
       },
     },
-    async (request) => ({ invoice: await voidInvoice(app.deps, request.params.id) }),
+    async (request) => ({ invoice: await voidInvoice(app.deps, request.params.id, requireAuth(request)) }),
   )
 }

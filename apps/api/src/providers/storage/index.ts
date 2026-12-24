@@ -46,18 +46,24 @@ export type S3StorageOptions = {
 export class S3StorageProvider implements StorageProvider {
   readonly bucket: string
   private readonly client: S3Client
+  private readonly signingClient: S3Client
 
   constructor(options: S3StorageOptions) {
     this.bucket = options.bucket
-    this.client = new S3Client({
-      endpoint: options.endpoint,
+    const clientConfig = {
       region: options.region,
       forcePathStyle: options.forcePathStyle,
       credentials: {
         accessKeyId: options.accessKey,
         secretAccessKey: options.secretKey,
       },
-    })
+    }
+    // API calls use the internal endpoint; presigned URLs are signed for the
+    // browser-facing origin when S3_PUBLIC_URL is configured.
+    this.client = new S3Client({ endpoint: options.endpoint, ...clientConfig })
+    this.signingClient = options.publicUrl
+      ? new S3Client({ endpoint: options.publicUrl, ...clientConfig })
+      : this.client
   }
 
   async createUploadUrl(input: UploadUrlInput): Promise<UploadUrlResult> {
@@ -67,7 +73,7 @@ export class S3StorageProvider implements StorageProvider {
       Key: input.key,
       ContentType: input.contentType,
     })
-    const url = await getSignedUrl(this.client, command, { expiresIn: expiresInSeconds })
+    const url = await getSignedUrl(this.signingClient, command, { expiresIn: expiresInSeconds })
     return {
       url,
       headers: { 'Content-Type': input.contentType },
@@ -82,7 +88,7 @@ export class S3StorageProvider implements StorageProvider {
       ...(options.contentDisposition ? { ResponseContentDisposition: options.contentDisposition } : {}),
       ...(options.contentType ? { ResponseContentType: options.contentType } : {}),
     })
-    return getSignedUrl(this.client, command, { expiresIn: expiresInSeconds })
+    return getSignedUrl(this.signingClient, command, { expiresIn: expiresInSeconds })
   }
 
   async putObject(input: PutObjectInput): Promise<void> {

@@ -1,4 +1,4 @@
-import { useMemo } from 'react'
+import { lazy, Suspense, useMemo } from 'react'
 import {
   ArrowUpLeft,
   BadgeCheck,
@@ -12,6 +12,7 @@ import {
   MessageCircle,
   Receipt,
   RefreshCw,
+  RotateCcw,
   ShieldCheck,
   UserRound,
   Wallet,
@@ -20,18 +21,31 @@ import { toPortalOrder } from '../data/portalOrder'
 import { useAuth } from '../auth/useAuth'
 import { useCatalog } from '../hooks/useCatalog'
 import { useOrders } from '../hooks/useOrders'
-import ContractsPage from './customer/ContractsPage'
-import Dashboard from './customer/Dashboard'
-import EstimatesPage from './customer/EstimatesPage'
-import FilesPage from './customer/FilesPage'
-import InvoicesPage from './customer/InvoicesPage'
-import MessagesPage from './customer/MessagesPage'
-import OrderDetail from './customer/OrderDetail'
-import OrdersPage from './customer/OrdersPage'
 import { EmptyState } from './customer/PortalUi'
-import PaymentsPage from './customer/PaymentsPage'
-import ProfilePage from './customer/ProfilePage'
-import ProjectsPage from './customer/ProjectsPage'
+
+const ContractsPage = lazy(() => import('./customer/ContractsPage'))
+const Dashboard = lazy(() => import('./customer/Dashboard'))
+const EstimatesPage = lazy(() => import('./customer/EstimatesPage'))
+const FilesPage = lazy(() => import('./customer/FilesPage'))
+const InvoicesPage = lazy(() => import('./customer/InvoicesPage'))
+const MessagesPage = lazy(() => import('./customer/MessagesPage'))
+const OrderDetail = lazy(() => import('./customer/OrderDetail'))
+const OrdersPage = lazy(() => import('./customer/OrdersPage'))
+const PaymentsPage = lazy(() => import('./customer/PaymentsPage'))
+const ProfilePage = lazy(() => import('./customer/ProfilePage'))
+const ProjectsPage = lazy(() => import('./customer/ProjectsPage'))
+const RefundsPage = lazy(() => import('./customer/RefundsPage'))
+
+function PageFallback() {
+  return (
+    <div className="portal-card">
+      <div className="portal-loading-row">
+        <span className="auth-gate-spinner" aria-hidden="true" />
+        در حال بارگذاری صفحه...
+      </div>
+    </div>
+  )
+}
 
 const navigation = [
   { href: '/account', label: 'نمای کلی', icon: LayoutDashboard },
@@ -41,6 +55,7 @@ const navigation = [
   { href: '/account/contracts', label: 'قراردادها', icon: FileCheck2 },
   { href: '/account/invoices', label: 'فاکتورها', icon: Receipt },
   { href: '/account/payments', label: 'پرداخت‌ها', icon: Wallet },
+  { href: '/account/refunds', label: 'بازپرداخت‌ها', icon: RotateCcw },
   { href: '/account/files', label: 'فایل‌ها', icon: FolderOpen },
   { href: '/account/messages', label: 'پیام‌ها', icon: MessageCircle },
   { href: '/account/profile', label: 'پروفایل', icon: UserRound },
@@ -121,62 +136,65 @@ export default function CustomerPortal({ pathname }: { pathname: string }) {
               <ArrowUpLeft size={15} /> بازگشت به وب‌سایت
             </a>
           </aside>
-          <main className="portal-content" aria-label={pageTitle}>
-            {ordersUnavailable ? (
-              <div className="portal-card">
-                <div className="portal-empty">
-                  <span>
-                    <RefreshCw size={27} />
-                  </span>
-                  <h3>دریافت اطلاعات پنل ناموفق بود</h3>
-                  <p>ارتباط با سرور برقرار نشد یا نشست شما منقضی شده است. دوباره تلاش کنید.</p>
-                  <button
-                    type="button"
-                    className="button button-primary"
-                    onClick={() => {
-                      void ordersQuery.refetch()
-                      void catalogQuery.refetch()
-                    }}
-                  >
-                    تلاش دوباره <RefreshCw size={15} />
-                  </button>
-                </div>
-              </div>
-            ) : pathname === '/account/estimates' ? (
-              <EstimatesPage />
-            ) : pathname === '/account/profile' ? (
-              <ProfilePage />
-            ) : ordersQuery.isLoading ? (
-              <div className="portal-card">
-                <div className="portal-loading-row">
-                  <span className="auth-gate-spinner" aria-hidden="true" />
-                  در حال دریافت سفارش‌ها...
-                </div>
-              </div>
-            ) : (
-              <>
-                {pathname === '/account' && <Dashboard orders={orders} />}
-                {pathname === '/account/orders' && <OrdersPage orders={orders} />}
-                {detailOrderId && detailOrder && <OrderDetail order={detailOrder} />}
-                {detailOrderId && !detailOrder && (
-                  <div className="portal-card">
-                    <EmptyState
-                      title="سفارش پیدا نشد"
-                      description="این سفارش وجود ندارد یا به حساب شما تعلق ندارد."
-                      actionHref="/account/orders"
-                      actionLabel="بازگشت به سفارش‌ها"
-                    />
+          <div className="portal-content" role="region" aria-label={pageTitle}>
+            <Suspense fallback={<PageFallback />}>
+              {ordersUnavailable ? (
+                <div className="portal-card">
+                  <div className="portal-empty">
+                    <span>
+                      <RefreshCw size={27} />
+                    </span>
+                    <h3>دریافت اطلاعات پنل ناموفق بود</h3>
+                    <p>ارتباط با سرور برقرار نشد یا نشست شما منقضی شده است. دوباره تلاش کنید.</p>
+                    <button
+                      type="button"
+                      className="button button-primary"
+                      onClick={() => {
+                        void ordersQuery.refetch()
+                        void catalogQuery.refetch()
+                      }}
+                    >
+                      تلاش دوباره <RefreshCw size={15} />
+                    </button>
                   </div>
-                )}
-                {pathname === '/account/projects' && <ProjectsPage orders={orders} />}
-                {pathname === '/account/contracts' && <ContractsPage />}
-                {pathname === '/account/invoices' && <InvoicesPage />}
-                {pathname === '/account/payments' && <PaymentsPage orders={orders} />}
-                {pathname === '/account/files' && <FilesPage orders={orders} />}
-                {pathname === '/account/messages' && <MessagesPage orders={orders} />}
-              </>
-            )}
-          </main>
+                </div>
+              ) : pathname === '/account/estimates' ? (
+                <EstimatesPage />
+              ) : pathname === '/account/profile' ? (
+                <ProfilePage />
+              ) : ordersQuery.isLoading ? (
+                <div className="portal-card">
+                  <div className="portal-loading-row">
+                    <span className="auth-gate-spinner" aria-hidden="true" />
+                    در حال دریافت سفارش‌ها...
+                  </div>
+                </div>
+              ) : (
+                <>
+                  {pathname === '/account' && <Dashboard orders={orders} />}
+                  {pathname === '/account/orders' && <OrdersPage orders={orders} />}
+                  {detailOrderId && detailOrder && <OrderDetail order={detailOrder} />}
+                  {detailOrderId && !detailOrder && (
+                    <div className="portal-card">
+                      <EmptyState
+                        title="سفارش پیدا نشد"
+                        description="این سفارش وجود ندارد یا به حساب شما تعلق ندارد."
+                        actionHref="/account/orders"
+                        actionLabel="بازگشت به سفارش‌ها"
+                      />
+                    </div>
+                  )}
+                  {pathname === '/account/projects' && <ProjectsPage orders={orders} />}
+                  {pathname === '/account/contracts' && <ContractsPage />}
+                  {pathname === '/account/invoices' && <InvoicesPage />}
+                  {pathname === '/account/payments' && <PaymentsPage orders={orders} />}
+                  {pathname === '/account/refunds' && <RefundsPage />}
+                  {pathname === '/account/files' && <FilesPage orders={orders} />}
+                  {pathname === '/account/messages' && <MessagesPage orders={orders} />}
+                </>
+              )}
+            </Suspense>
+          </div>
         </div>
       </div>
     </section>

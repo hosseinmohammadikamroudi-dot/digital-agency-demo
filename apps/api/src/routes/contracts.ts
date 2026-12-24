@@ -39,6 +39,13 @@ export function registerContractRoutes(app: FastifyInstance): void {
   server.get(
     '/verify/:hash',
     {
+      config: {
+        rateLimit: {
+          max: app.deps.config.VERIFY_RATE_LIMIT_MAX,
+          timeWindow: '1 minute',
+          keyGenerator: (request) => `verify:${request.ip}`,
+        },
+      },
       schema: {
         tags: ['Contracts'],
         summary: 'اعتبارسنجی عمومی قرارداد امضاشده با اثر انگشت محتوا',
@@ -112,6 +119,13 @@ export function registerContractRoutes(app: FastifyInstance): void {
     '/:id/sign/otp',
     {
       preHandler: app.authenticate,
+      config: {
+        rateLimit: {
+          max: 10,
+          timeWindow: '1 hour',
+          keyGenerator: (request) => `sign-otp:${request.auth?.user.id ?? request.ip}`,
+        },
+      },
       schema: {
         tags: ['Contracts'],
         summary: 'درخواست کد تأیید پیامکی برای امضای الکترونیکی قرارداد',
@@ -136,6 +150,13 @@ export function registerContractRoutes(app: FastifyInstance): void {
     '/:id/sign/confirm',
     {
       preHandler: app.authenticate,
+      config: {
+        rateLimit: {
+          max: 20,
+          timeWindow: '1 hour',
+          keyGenerator: (request) => `sign-confirm:${request.auth?.user.id ?? request.ip}`,
+        },
+      },
       schema: {
         tags: ['Contracts'],
         summary: 'تأیید کد پیامکی و ثبت امضای الکترونیکی ساده قرارداد',

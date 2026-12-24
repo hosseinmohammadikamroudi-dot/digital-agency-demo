@@ -14,7 +14,7 @@ import {
   paymentCreateResponseSchema,
   paymentCreateSchema,
 } from '@agency/shared'
-import type { FastifyInstance } from 'fastify'
+import type { FastifyInstance, FastifyRequest } from 'fastify'
 import type { ZodTypeProvider } from 'fastify-type-provider-zod'
 import { z } from 'zod'
 import { requireAuth } from '../lib/http'
@@ -22,17 +22,30 @@ import {
   addOrderFile,
   addOrderMessage,
   createOrderDirect,
+  findOrderForAuth,
   getOrder,
   getOrderFileDownloadUrl,
   listOrders,
   updateOrderStatus,
 } from '../services/orders.service'
+import { getLatestOrderEventSeq, listOrderEventsAfterSeq } from '../services/order-events.service'
 import { confirmManualPayment, createOrderPayment } from '../services/payments.service'
+import { openRealtimeStream } from '../services/realtime-stream.service'
 
 const idParamsSchema = z.object({ id: z.string().uuid() })
+
+function requestMeta(request: FastifyRequest): { ip?: string; userAgent?: string } {
+  return {
+    ip: request.ip,
+    userAgent: typeof request.headers['user-agent'] === 'string' ? request.headers['user-agent'] : undefined,
+  }
+}
 const fileParamsSchema = idParamsSchema.extend({ fileId: z.string().uuid() })
 const paymentParamsSchema = idParamsSchema.extend({ paymentId: z.string().uuid() })
 const messageResponseSchema = z.object({ message: messageSchema })
+const streamQuerySchema = z.object({
+  lastEventId: z.coerce.number().int().min(0).optional(),
+})
 const fileResponseSchema = z.object({ file: orderFileSchema })
 
 export function registerOrderRoutes(app: FastifyInstance): void {
@@ -99,6 +112,43 @@ export function registerOrderRoutes(app: FastifyInstance): void {
     async (request) => ({ order: await getOrder(app.deps, requireAuth(request), request.params.id) }),
   )
 
+  server.get(
+    '/:id/stream',
+    {
+      preHandler: app.authenticate,
+      schema: {
+        tags: ['Orders'],
+        summary: 'جریان SSE رویدادهای سفارش (گفت‌وگو، وضعیت، پرداخت و سند) با پشتیبانی Last-Event-ID',
+        security: [{ bearerAuth: [] }],
+        params: idParamsSchema,
+        querystring: streamQuerySchema,
+        response: {
+          401: errorResponseSchema,
+          404: errorResponseSchema,
+          429: errorResponseSchema,
+          503: errorResponseSchema,
+        },
+      },
+    },
+    async (request, reply) => {
+      const auth = requireAuth(request)
+      const order = await findOrderForAuth(app.deps, auth, request.params.id)
+      await openRealtimeStream(app.deps, request, reply, {
+        userId: auth.user.id,
+        subscribe: (handler) => app.deps.events.subscribeOrder(order.id, handler),
+        replay: async (afterSeq) =>
+          (await listOrderEventsAfterSeq(app.deps, order.id, afterSeq)).map((event) => ({
+            id: event.seq,
+            event: 'order_event',
+            data: { event },
+          })),
+        getLatestSeq: () => getLatestOrderEventSeq(app.deps, order.id),
+        mapEvent: (event) => ({ id: event.id, event: event.event, data: event.data }),
+      })
+      return reply
+    },
+  )
+
   server.patch(
     '/:id/status',
     {
@@ -119,7 +169,13 @@ export function registerOrderRoutes(app: FastifyInstance): void {
       },
     },
     async (request) => ({
-      order: await updateOrderStatus(app.deps, requireAuth(request), request.params.id, request.body),
+      order: await updateOrderStatus(
+        app.deps,
+        requireAuth(request),
+        request.params.id,
+        request.body,
+        requestMeta(request),
+      ),
     }),
   )
 
@@ -218,7 +274,13 @@ export function registerOrderRoutes(app: FastifyInstance): void {
       },
     },
     async (request) => ({
-      order: await confirmManualPayment(app.deps, requireAuth(request), request.params.id, request.params.paymentId),
+      order: await confirmManualPayment(
+        app.deps,
+        requireAuth(request),
+        request.params.id,
+        request.params.paymentId,
+        requestMeta(request),
+      ),
     }),
   )
 

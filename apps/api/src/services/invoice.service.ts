@@ -8,7 +8,7 @@ import {
   type InvoiceListQuery,
   type OrderCustomer,
 } from '@agency/shared'
-import { and, asc, count, desc, eq, ilike, or, sql } from 'drizzle-orm'
+import { and, asc, count, desc, eq, ilike, inArray, or, sql } from 'drizzle-orm'
 import type { AppConfig } from '../config/env'
 import type { DbExecutor } from '../db/client'
 import {
@@ -24,12 +24,15 @@ import {
   type OrderRow,
 } from '../db/schema'
 import { generateStorageKey } from '../lib/crypto'
-import { ConflictError, NotFoundError, ServiceUnavailableError } from '../lib/errors'
+import { ConflictError, NotFoundError, ServiceUnavailableError, hasDatabaseErrorCode } from '../lib/errors'
 import { getJalaliYear } from '../lib/jalali'
 import type { AuthContext } from './auth.service'
 import { hasPermission } from './auth.service'
 import type { AppDeps } from './context'
+import { completeDocumentJob, enqueueDocumentJob, scheduleDocumentFailure } from './document-queue.service'
 import { renderInvoiceHtml } from './invoiceDocument'
+import { notifyOrderCustomer } from './notifications.service'
+import { insertOrderEvent, publishOrderEvent, recordOrderEvent } from './order-events.service'
 import { getSellerInfo, normalizeSellerSnapshot } from './seller'
 
 export type InvoiceLineInput = {
@@ -74,6 +77,9 @@ export function toInvoiceDto(row: InvoiceRow): Invoice {
     buyerNationalId: row.buyerNationalId,
     buyerEconomicCode: row.buyerEconomicCode,
     pdfAvailable: Boolean(row.pdfKey),
+    pdfStatus: row.pdfStatus,
+    pdfError: row.pdfError,
+    templateVersion: row.templateVersion,
     pdfGeneratedAt: isoNullable(row.pdfGeneratedAt),
     sequenceYear: row.sequenceYear,
     sequenceNumber: row.sequenceNumber,
@@ -103,10 +109,10 @@ function calculateTax(amount: number, taxRate: number): { subtotal: number; taxA
 
 export async function getOrderPaidTotal(db: DbExecutor, orderId: string): Promise<number> {
   const rows = await db
-    .select({ amount: payments.amount })
+    .select({ amount: payments.amount, refundedAmount: payments.refundedAmount })
     .from(payments)
-    .where(and(eq(payments.orderId, orderId), eq(payments.status, 'paid')))
-  return rows.reduce((sum, row) => sum + Number(row.amount), 0)
+    .where(and(eq(payments.orderId, orderId), inArray(payments.status, ['paid', 'refunded'])))
+  return rows.reduce((sum, row) => sum + Number(row.amount) - Number(row.refundedAmount), 0)
 }
 
 async function deriveOrderLineItems(db: DbExecutor, order: OrderRow): Promise<InvoiceLineInput[]> {
@@ -258,6 +264,7 @@ export type IssueInvoiceResult = {
   invoice: InvoiceRow
   needsDocument: boolean
   created: boolean
+  documentJobId: string | null
 }
 
 /**
@@ -291,13 +298,22 @@ export async function issueInvoiceForOrderTx(
     if (existing.status !== nextStatus) updates.status = nextStatus
     if (fullyPaid && existing.paidAt === null) updates.paidAt = now
     if (Object.keys(updates).length === 0) {
-      return { invoice: existing, needsDocument: !existing.pdfKey, created: false }
+      const needsDocument = !existing.pdfKey
+      const documentJobId = needsDocument
+        ? await enqueueDocumentJob(tx, 'invoice', existing.id, deps.config.DOCUMENT_JOB_MAX_ATTEMPTS)
+        : null
+      return { invoice: existing, needsDocument, created: false, documentJobId }
     }
     const [updated] = await tx.update(invoices).set(updates).where(eq(invoices.id, existing.id)).returning()
+    const needsDocument = !updated.pdfKey || updated.status !== existing.status
+    const documentJobId = needsDocument
+      ? await enqueueDocumentJob(tx, 'invoice', updated.id, deps.config.DOCUMENT_JOB_MAX_ATTEMPTS)
+      : null
     return {
       invoice: updated,
-      needsDocument: !updated.pdfKey || updated.status !== existing.status,
+      needsDocument,
       created: false,
+      documentJobId,
     }
   }
 
@@ -312,7 +328,8 @@ export async function issueInvoiceForOrderTx(
     dueAt,
     paidAt: fullyPaid ? now : null,
   })
-  return { invoice, needsDocument: true, created: true }
+  const documentJobId = await enqueueDocumentJob(tx, 'invoice', invoice.id, deps.config.DOCUMENT_JOB_MAX_ATTEMPTS)
+  return { invoice, needsDocument: true, created: true, documentJobId }
 }
 
 export type InvoiceDocumentInfo = { key: string; format: 'pdf' | 'html' }
@@ -323,6 +340,9 @@ export async function ensureInvoiceDocument(
   options: { force?: boolean } = {},
 ): Promise<InvoiceDocumentInfo | null> {
   if (!options.force && invoice.pdfKey) {
+    if (invoice.pdfStatus !== 'ready' || invoice.pdfError) {
+      await deps.db.update(invoices).set({ pdfStatus: 'ready', pdfError: null }).where(eq(invoices.id, invoice.id))
+    }
     return { key: invoice.pdfKey, format: invoice.pdfKey.endsWith('.html') ? 'html' : 'pdf' }
   }
 
@@ -351,12 +371,49 @@ export async function ensureInvoiceDocument(
   try {
     await deps.storage.putObject({ key, body: payload, contentType })
   } catch {
+    await deps.db
+      .update(invoices)
+      .set({ pdfStatus: 'unavailable', pdfError: 'storage_unavailable' })
+      .where(eq(invoices.id, invoice.id))
     return null
   }
 
   const now = new Date()
-  await deps.db.update(invoices).set({ pdfKey: key, pdfGeneratedAt: now }).where(eq(invoices.id, invoice.id))
+  await deps.db
+    .update(invoices)
+    .set({ pdfKey: key, pdfGeneratedAt: now, pdfStatus: 'ready', pdfError: null })
+    .where(eq(invoices.id, invoice.id))
   return { key, format }
+}
+
+/**
+ * Runs an immediate document attempt for a queued job; failures leave the job
+ * pending with exponential backoff for the background worker.
+ */
+export async function generateInvoiceDocumentForJob(
+  deps: AppDeps,
+  invoice: InvoiceRow,
+  jobId: string | null,
+  options: { force?: boolean } = {},
+): Promise<InvoiceDocumentInfo | null> {
+  const document = await ensureInvoiceDocument(deps, invoice, options)
+  if (document) {
+    await completeDocumentJob(deps.db, jobId)
+    await recordOrderEvent(deps, {
+      orderId: invoice.orderId,
+      type: 'document_generated',
+      metadata: { entityType: 'invoice', entityId: invoice.id, format: document.format, jobId },
+    }).catch(() => null)
+    return document
+  }
+  await scheduleDocumentFailure(deps.db, {
+    jobId,
+    entityType: 'invoice',
+    entityId: invoice.id,
+    error: 'document_generation_unavailable',
+    backoffSeconds: deps.config.DOCUMENT_JOB_BACKOFF_SECONDS,
+  })
+  return null
 }
 
 async function loadInvoiceDetailByRow(deps: AppDeps, row: InvoiceRow): Promise<InvoiceDetail> {
@@ -463,6 +520,7 @@ async function queryInvoiceList(
   const conditions = []
   if (scopeUserId) conditions.push(eq(orders.userId, scopeUserId))
   if (filters.status) conditions.push(eq(invoices.status, filters.status))
+  if (filters.pdfStatus) conditions.push(eq(invoices.pdfStatus, filters.pdfStatus))
   if (filters.orderId) conditions.push(eq(invoices.orderId, filters.orderId))
   if (filters.query) {
     const pattern = `%${filters.query}%`
@@ -538,7 +596,11 @@ export async function listInvoicesForAdmin(
   return queryInvoiceList(deps, filters)
 }
 
-export async function createInvoiceByAdmin(deps: AppDeps, input: InvoiceCreateInput): Promise<InvoiceDetail> {
+export async function createInvoiceByAdmin(
+  deps: AppDeps,
+  input: InvoiceCreateInput,
+  auth?: AuthContext,
+): Promise<InvoiceDetail> {
   const [order] = await deps.db.select().from(orders).where(eq(orders.id, input.orderId)).limit(1)
   if (!order) throw new NotFoundError('سفارش موردنظر پیدا نشد.')
   if (order.status === 'cancelled') {
@@ -569,10 +631,10 @@ export async function createInvoiceByAdmin(deps: AppDeps, input: InvoiceCreateIn
   const paidTotal = await getOrderPaidTotal(deps.db, order.id)
   const fullyPaid = amount > 0 && paidTotal >= amount
 
-  let invoice: InvoiceRow
+  let result: { invoice: InvoiceRow; jobId: string | null; eventRow: Awaited<ReturnType<typeof insertOrderEvent>> }
   try {
-    invoice = await deps.db.transaction(async (tx) =>
-      createInvoiceRecordTx(tx, deps, {
+    result = await deps.db.transaction(async (tx) => {
+      const invoice = await createInvoiceRecordTx(tx, deps, {
         order,
         items,
         taxRate,
@@ -580,19 +642,39 @@ export async function createInvoiceByAdmin(deps: AppDeps, input: InvoiceCreateIn
         issuedAt: now,
         dueAt,
         paidAt: fullyPaid ? now : null,
-      }),
-    )
+      })
+      const jobId = await enqueueDocumentJob(tx, 'invoice', invoice.id, deps.config.DOCUMENT_JOB_MAX_ATTEMPTS)
+      const eventRow = await insertOrderEvent(tx, {
+        orderId: order.id,
+        type: 'invoice_issued',
+        actorUserId: auth?.user.id ?? null,
+        metadata: {
+          invoiceId: invoice.id,
+          number: invoice.number,
+          amount: Number(invoice.amount),
+          manual: true,
+        },
+      })
+      return { invoice, jobId, eventRow }
+    })
   } catch (error) {
-    const code = (error as { code?: string }).code
-    if (code === '23505') {
+    if (hasDatabaseErrorCode(error, '23505')) {
       throw new ConflictError('invoice_already_exists', 'برای این سفارش یک فاکتور فعال وجود دارد.')
     }
     throw error
   }
 
-  await ensureInvoiceDocument(deps, invoice)
-  const [reloaded] = await deps.db.select().from(invoices).where(eq(invoices.id, invoice.id)).limit(1)
-  return loadInvoiceDetailByRow(deps, reloaded ?? invoice)
+  await publishOrderEvent(deps, result.eventRow)
+  await notifyOrderCustomer(deps, order.id, {
+    type: 'invoice',
+    title: 'فاکتور جدید صادر شد',
+    body: `فاکتور ${result.invoice.number} برای سفارش ${order.code} صادر شد.`,
+    href: `/account/orders/${order.id}`,
+    metadata: { invoiceId: result.invoice.id, orderId: order.id, number: result.invoice.number },
+  }).catch(() => null)
+  await generateInvoiceDocumentForJob(deps, result.invoice, result.jobId).catch(() => null)
+  const [reloaded] = await deps.db.select().from(invoices).where(eq(invoices.id, result.invoice.id)).limit(1)
+  return loadInvoiceDetailByRow(deps, reloaded ?? result.invoice)
 }
 
 export async function getInvoiceDetailForAdmin(deps: AppDeps, id: string): Promise<InvoiceDetail> {
@@ -616,13 +698,29 @@ export async function regenerateInvoiceDocument(deps: AppDeps, id: string): Prom
   return loadInvoiceDetailByRow(deps, reloaded ?? invoice)
 }
 
-export async function voidInvoice(deps: AppDeps, id: string): Promise<InvoiceDetail> {
+export async function voidInvoice(deps: AppDeps, id: string, auth?: AuthContext): Promise<InvoiceDetail> {
   const invoice = await findInvoiceById(deps, id)
   if (invoice.status === 'paid') {
     throw new ConflictError('invoice_paid_locked', 'فاکتور پرداخت‌شده قابل ابطال نیست.')
   }
   if (invoice.status !== 'void') {
-    await deps.db.update(invoices).set({ status: 'void' }).where(eq(invoices.id, invoice.id))
+    const eventRow = await deps.db.transaction(async (tx) => {
+      await tx.update(invoices).set({ status: 'void' }).where(eq(invoices.id, invoice.id))
+      return insertOrderEvent(tx, {
+        orderId: invoice.orderId,
+        type: 'invoice_voided',
+        actorUserId: auth?.user.id ?? null,
+        metadata: { invoiceId: invoice.id, number: invoice.number },
+      })
+    })
+    await publishOrderEvent(deps, eventRow)
+    await notifyOrderCustomer(deps, invoice.orderId, {
+      type: 'invoice',
+      title: 'فاکتور باطل شد',
+      body: `فاکتور ${invoice.number} باطل شد.`,
+      href: `/account/orders/${invoice.orderId}`,
+      metadata: { invoiceId: invoice.id, number: invoice.number },
+    }).catch(() => null)
   }
   const [reloaded] = await deps.db.select().from(invoices).where(eq(invoices.id, id)).limit(1)
   return loadInvoiceDetailByRow(deps, reloaded ?? invoice)

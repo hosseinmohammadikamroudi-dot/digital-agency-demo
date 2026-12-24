@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import { ArrowLeft, ArrowUpLeft } from 'lucide-react'
 import type { MarketingService } from '../../data/siteContent'
+import { useSeo } from '../../hooks/useSeo'
 
 export function PageHero({
   eyebrow,
@@ -79,6 +80,12 @@ export function ServiceCard({ service }: { service: MarketingService }) {
 }
 
 export function NotFoundPage() {
+  useSeo({
+    title: 'صفحه پیدا نشد | استودیو دیجیتال',
+    description: 'صفحه موردنظر پیدا نشد یا نشانی آن تغییر کرده است.',
+    path: window.location.pathname,
+    noindex: true,
+  })
   return (
     <section className="marketing-section">
       <div className="container not-found">

@@ -31,8 +31,25 @@ export type PaymentVerifyResult = {
   message?: string
 }
 
+export type PaymentRefundInput = {
+  authority: string
+  amountToman: number
+  orderId: string
+  orderCode: string
+  paymentId: string
+  providerRef?: string | null
+}
+
+export type PaymentRefundResult = {
+  ok: boolean
+  providerRef?: string
+  code?: string | number
+  message?: string
+}
+
 export interface PaymentGateway {
   readonly provider: PaymentGatewayId
   request(input: PaymentRequestInput): Promise<PaymentRequestResult>
   verify(input: PaymentVerifyInput): Promise<PaymentVerifyResult>
+  refund?(input: PaymentRefundInput): Promise<PaymentRefundResult>
 }

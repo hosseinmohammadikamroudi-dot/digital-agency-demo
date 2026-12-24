@@ -2,12 +2,19 @@ import { AlertCircle, BadgeCheck, FileCheck2, RefreshCw, ShieldAlert } from 'luc
 import { contractStatusLabel } from '../../data/billing'
 import { formatDateTime } from '../../data/portalOrder'
 import { useContractVerify } from '../../hooks/useBilling'
+import { useSeo } from '../../hooks/useSeo'
 import { toApiError } from '../../lib/api/client'
 import { Breadcrumb, PageHero } from './MarketingUi'
 
 export default function ContractVerifyPage({ hash }: { hash: string }) {
   const verifyQuery = useContractVerify(hash)
   const result = verifyQuery.data
+  useSeo({
+    title: 'اعتبارسنجی قرارداد | استودیو دیجیتال',
+    description: 'استعلام اصالت و وضعیت امضای الکترونیکی قرارداد بر اساس اثر انگشت SHA-256 محتوا در استودیو دیجیتال.',
+    path: `/contracts/verify/${encodeURIComponent(hash)}`,
+    noindex: true,
+  })
 
   return (
     <>

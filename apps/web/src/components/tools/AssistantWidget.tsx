@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { ArrowUpLeft, Bot, MessageCircle, Send, Sparkles, X } from 'lucide-react'
 import type { AssistantLink, AssistantMessage } from '@agency/shared'
+import { useFocusTrap } from '../../hooks/useFocusTrap'
 import { streamAssistantChat } from '../../lib/api/endpoints'
 import { getAssistantReply, quickQuestions } from './assistantRules'
 
@@ -37,11 +38,13 @@ export default function AssistantWidget() {
   const inputRef = useRef<HTMLInputElement>(null)
   const abortRef = useRef<AbortController | null>(null)
   const idRef = useRef(0)
+  const panelId = useId()
+  const titleId = useId()
+  const panelRef = useFocusTrap<HTMLElement>(open, () => setOpen(false), { initialFocusRef: inputRef })
 
   useEffect(() => {
     if (open) {
       listRef.current?.scrollTo({ top: listRef.current.scrollHeight, behavior: 'smooth' })
-      inputRef.current?.focus()
     }
   }, [open, messages])
 
@@ -140,13 +143,20 @@ export default function AssistantWidget() {
   return createPortal(
     <div className="phase-assistant-root">
       {open && (
-        <section className="phase-assistant-panel" aria-label="گفت‌وگو با راهنمای استودیو">
+        <section
+          ref={panelRef}
+          id={panelId}
+          className="phase-assistant-panel"
+          role="dialog"
+          aria-modal="false"
+          aria-labelledby={titleId}
+        >
           <header className="phase-assistant-header">
-            <span className="phase-assistant-avatar">
+            <span className="phase-assistant-avatar" aria-hidden="true">
               <Bot size={20} />
             </span>
             <span>
-              <strong>راهنمای هوشمند استودیو</strong>
+              <strong id={titleId}>راهنمای هوشمند استودیو</strong>
               <small>
                 <i /> {busy ? 'در حال پاسخ‌گویی...' : usingAi ? 'متصل به دستیار هوشمند' : 'پاسخ‌گوی هوشمند استودیو'}
               </small>
@@ -204,7 +214,9 @@ export default function AssistantWidget() {
         className={`phase-assistant-launcher ${open ? 'is-open' : ''}`}
         type="button"
         aria-label={open ? 'بستن راهنمای هوشمند' : 'گفت‌وگو با راهنمای هوشمند'}
+        aria-haspopup="dialog"
         aria-expanded={open}
+        aria-controls={panelId}
         onClick={() => setOpen((value) => !value)}
       >
         {open ? (

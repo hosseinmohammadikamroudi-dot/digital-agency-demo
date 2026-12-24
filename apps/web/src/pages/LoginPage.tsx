@@ -73,8 +73,8 @@ export default function LoginPage() {
     setError(null)
     try {
       const result = await authApi.verifyOtp(normalizedPhone, code)
+      // Auth state change triggers the redirect effect above exactly once.
       login(result)
-      window.location.assign(redirect || homePathForUser(result.user))
     } catch (verifyError) {
       setError(toApiError(verifyError).message)
       setPending(false)

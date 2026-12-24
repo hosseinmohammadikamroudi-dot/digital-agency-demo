@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useId, useState } from 'react'
 import { ArrowUpLeft, ChevronDown, LogOut, Menu, Moon, Sun, UserRound, X } from 'lucide-react'
 import { useAuth } from '../auth/useAuth'
 import { PhaseSixQuickTools } from './PhaseSixTools'
@@ -20,10 +20,20 @@ export default function SiteHeader({ isDark, onToggleTheme }: SiteHeaderProps) {
   const { status, user, isAdmin, logout } = useAuth()
   const [isMenuOpen, setIsMenuOpen] = useState(false)
   const [isMoreOpen, setIsMoreOpen] = useState(false)
+  const navId = useId()
+  const moreMenuId = useId()
   const closeMenu = () => {
     setIsMenuOpen(false)
     setIsMoreOpen(false)
   }
+  useEffect(() => {
+    if (!isMenuOpen && !isMoreOpen) return
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') closeMenu()
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [isMenuOpen, isMoreOpen])
   const handleLogout = () => {
     closeMenu()
     void logout().then(() => window.location.assign('/'))
@@ -42,7 +52,7 @@ export default function SiteHeader({ isDark, onToggleTheme }: SiteHeaderProps) {
           </span>
         </a>
 
-        <nav className={`main-nav ${isMenuOpen ? 'is-open' : ''}`} aria-label="ناوبری اصلی">
+        <nav id={navId} className={`main-nav ${isMenuOpen ? 'is-open' : ''}`} aria-label="ناوبری اصلی">
           {navigation.map((item) => (
             <a key={item.href} href={item.href} onClick={closeMenu}>
               {item.label}
@@ -53,11 +63,12 @@ export default function SiteHeader({ isDark, onToggleTheme }: SiteHeaderProps) {
               type="button"
               className="nav-more"
               aria-expanded={isMoreOpen}
+              aria-controls={moreMenuId}
               onClick={() => setIsMoreOpen((open) => !open)}
             >
               بیشتر <ChevronDown size={14} />
             </button>
-            <div className="nav-more-menu">
+            <div id={moreMenuId} className="nav-more-menu">
               <a href="/blog" onClick={closeMenu}>
                 وبلاگ و راهنما
               </a>
@@ -111,6 +122,7 @@ export default function SiteHeader({ isDark, onToggleTheme }: SiteHeaderProps) {
             onClick={() => setIsMenuOpen((open) => !open)}
             aria-label={isMenuOpen ? 'بستن منو' : 'بازکردن منو'}
             aria-expanded={isMenuOpen}
+            aria-controls={navId}
           >
             <span className="menu-icon-label">{isMenuOpen ? <X size={21} /> : <Menu size={21} />}</span>
           </button>

@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { LEGACY_DEMO_KEYS, LOCAL_BROWSER_DATA_KEYS, STORAGE_KEYS, clearLocalBrowserData } from './storageKeys'
 
 describe('storage keys', () => {
-  it('clears legacy demo keys and local notification state while keeping the theme', () => {
+  it('clears legacy demo keys and legacy local notification state while keeping the theme', () => {
     expect(LOCAL_BROWSER_DATA_KEYS).toContain(STORAGE_KEYS.notificationsRead)
     expect(LOCAL_BROWSER_DATA_KEYS).toContain('agency-demo-notifications-read')
     expect(LOCAL_BROWSER_DATA_KEYS).toContain('agency-demo-orders')

@@ -19,7 +19,13 @@ export function registerAuthRoutes(app: FastifyInstance): void {
   server.post(
     '/otp/request',
     {
-      config: { rateLimit: { max: 30, timeWindow: '1 minute' } },
+      config: {
+        rateLimit: {
+          max: app.deps.config.OTP_IP_RATE_LIMIT_MAX,
+          timeWindow: '1 hour',
+          keyGenerator: (request) => `otp-ip:${request.ip}`,
+        },
+      },
       schema: {
         tags: ['Auth'],
         summary: 'درخواست کد تأیید پیامکی',

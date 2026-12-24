@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { ArrowUpLeft, FileText, Search } from 'lucide-react'
 import { DEFAULT_SERVICES } from '@agency/shared'
 import { toMarketingServices } from '../../data/siteContent'
 import { useCatalog } from '../../hooks/useCatalog'
+import { useFocusTrap } from '../../hooks/useFocusTrap'
 
 type SearchEntry = {
   title: string
@@ -84,6 +85,8 @@ export default function QuickSearch() {
   const [query, setQuery] = useState('')
   const [activeIndex, setActiveIndex] = useState(0)
   const inputRef = useRef<HTMLInputElement>(null)
+  const dialogId = useId()
+  const dialogRef = useFocusTrap<HTMLElement>(open, () => setOpen(false), { initialFocusRef: inputRef })
 
   const searchEntries = useMemo<SearchEntry[]>(() => {
     const catalogServices = toMarketingServices(catalogQuery.data ? catalogQuery.data.services : DEFAULT_SERVICES)
@@ -127,12 +130,6 @@ export default function QuickSearch() {
     return () => window.removeEventListener('keydown', onGlobalKey)
   }, [])
 
-  useEffect(() => {
-    if (!open) return
-    const timer = window.setTimeout(() => inputRef.current?.focus(), 20)
-    return () => window.clearTimeout(timer)
-  }, [open])
-
   const goTo = (href: string) => {
     setOpen(false)
     window.location.href = href
@@ -158,7 +155,9 @@ export default function QuickSearch() {
         type="button"
         aria-label="جست‌وجوی سریع"
         title="جست‌وجو (Ctrl + K)"
+        aria-haspopup="dialog"
         aria-expanded={open}
+        aria-controls={dialogId}
         onClick={openSearch}
       >
         <Search size={17} />
@@ -174,7 +173,14 @@ export default function QuickSearch() {
               if (event.target === event.currentTarget) closeSearch()
             }}
           >
-            <section className="phase-search-dialog" role="dialog" aria-modal="true" aria-label="جست‌وجوی صفحات سایت">
+            <section
+              ref={dialogRef}
+              id={dialogId}
+              className="phase-search-dialog"
+              role="dialog"
+              aria-modal="true"
+              aria-label="جست‌وجوی صفحات سایت"
+            >
               <div className="phase-search-input-row">
                 <Search size={19} />
                 <input
@@ -187,6 +193,10 @@ export default function QuickSearch() {
                   onKeyDown={handleInputKey}
                   placeholder="نام صفحه، خدمت یا موضوع را بنویسید..."
                   aria-label="عبارت جست‌وجو"
+                  role="combobox"
+                  aria-expanded={results.length > 0}
+                  aria-controls={`${dialogId}-results`}
+                  aria-autocomplete="list"
                 />
                 <button type="button" className="phase-search-escape" onClick={closeSearch}>
                   Esc
@@ -196,11 +206,18 @@ export default function QuickSearch() {
                 <span>{query ? 'نتایج جست‌وجو' : 'دسترسی سریع'}</span>
                 <small>{results.length.toLocaleString('fa-IR')} نتیجه</small>
               </div>
-              <div className="phase-search-results">
+              <div
+                className="phase-search-results"
+                id={`${dialogId}-results`}
+                role="listbox"
+                aria-label="نتایج جست‌وجو"
+              >
                 {results.map((entry, index) => (
                   <button
                     type="button"
                     key={entry.href}
+                    role="option"
+                    aria-selected={activeIndex === index}
                     className={`phase-search-result ${activeIndex === index ? 'active' : ''}`}
                     onMouseEnter={() => setActiveIndex(index)}
                     onClick={() => goTo(entry.href)}

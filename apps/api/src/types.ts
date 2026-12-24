@@ -15,4 +15,12 @@ declare module 'fastify' {
   interface FastifyRequest {
     auth: AuthContext | null
   }
+
+  interface FastifyContextConfig {
+    audit?: {
+      action?: string
+      entityType?: string
+      entityParam?: string
+    }
+  }
 }

@@ -1,20 +1,23 @@
-import { useMemo, useState, type ReactNode } from 'react'
+import { lazy, Suspense, useMemo, useState, type ReactNode } from 'react'
 import {
   AlertCircle,
   ArrowLeft,
   ArrowUpLeft,
+  BarChart3,
   BookOpen,
   BriefcaseBusiness,
   CircleDollarSign,
   ClipboardList,
   FileCheck2,
   FolderOpen,
+  History,
   LayoutDashboard,
   LockKeyhole,
   LogOut,
   Moon,
   Receipt,
   RefreshCw,
+  RotateCcw,
   Settings,
   ShieldAlert,
   ShieldCheck,
@@ -32,19 +35,22 @@ import { statusForProgress } from '../data/orderWorkflow'
 import { useCatalog } from '../hooks/useCatalog'
 import { useConfirmPayment, useOrders, useUpdateOrderStatus } from '../hooks/useOrders'
 import { toApiError } from '../lib/api/client'
-import ContentPage from './admin/ContentPage'
-import ContractsPage from './admin/ContractsPage'
-import CustomersPage from './admin/CustomersPage'
-import Dashboard from './admin/Dashboard'
-import InvoicesPage from './admin/InvoicesPage'
-import OrdersPage from './admin/OrdersPage'
-import PricingPage from './admin/PricingPage'
-import ProjectsPage from './admin/ProjectsPage'
-import RolesPage from './admin/RolesPage'
-import ServicesPage from './admin/ServicesPage'
-import SettingsPage from './admin/SettingsPage'
-import UsersPage from './admin/UsersPage'
-import WizardBuilderPage from './admin/WizardBuilderPage'
+const AuditLogsPage = lazy(() => import('./admin/AuditLogsPage'))
+const ContentPage = lazy(() => import('./admin/ContentPage'))
+const ContractsPage = lazy(() => import('./admin/ContractsPage'))
+const CustomersPage = lazy(() => import('./admin/CustomersPage'))
+const Dashboard = lazy(() => import('./admin/Dashboard'))
+const InvoicesPage = lazy(() => import('./admin/InvoicesPage'))
+const OrdersPage = lazy(() => import('./admin/OrdersPage'))
+const PricingPage = lazy(() => import('./admin/PricingPage'))
+const ProjectsPage = lazy(() => import('./admin/ProjectsPage'))
+const RefundsPage = lazy(() => import('./admin/RefundsPage'))
+const ReportsPage = lazy(() => import('./admin/ReportsPage'))
+const RolesPage = lazy(() => import('./admin/RolesPage'))
+const ServicesPage = lazy(() => import('./admin/ServicesPage'))
+const SettingsPage = lazy(() => import('./admin/SettingsPage'))
+const UsersPage = lazy(() => import('./admin/UsersPage'))
+const WizardBuilderPage = lazy(() => import('./admin/WizardBuilderPage'))
 
 type AdminNavigationItem = {
   href: string
@@ -60,12 +66,15 @@ const navigation: AdminNavigationItem[] = [
   { href: '/admin/projects', label: 'پروژه‌ها', icon: FolderOpen, permissions: ['projects'] },
   { href: '/admin/contracts', label: 'قراردادها', icon: FileCheck2, permissions: ['contracts'] },
   { href: '/admin/invoices', label: 'فاکتورها', icon: Receipt, permissions: ['invoices'] },
+  { href: '/admin/refunds', label: 'بازپرداخت‌ها', icon: RotateCcw, permissions: ['refunds'] },
   { href: '/admin/services', label: 'خدمات', icon: BriefcaseBusiness, permissions: ['services'] },
   { href: '/admin/pricing', label: 'تعرفه‌ها', icon: CircleDollarSign, permissions: ['pricing'] },
   { href: '/admin/wizard', label: 'فرم‌ساز ویزارد', icon: Sparkles, permissions: ['wizard'] },
   { href: '/admin/content', label: 'محتوا', icon: BookOpen, permissions: ['content'] },
+  { href: '/admin/reports', label: 'گزارش‌ها', icon: BarChart3, permissions: ['reports'] },
   { href: '/admin/roles', label: 'نقش‌ها و دسترسی‌ها', icon: ShieldCheck, permissions: ['roles', 'users'] },
   { href: '/admin/users', label: 'کاربران', icon: UserRound, permissions: ['users'] },
+  { href: '/admin/audit-logs', label: 'گزارش ممیزی', icon: History, permissions: ['settings'] },
   { href: '/admin/settings', label: 'تنظیمات', icon: Settings, permissions: ['settings'] },
 ]
 
@@ -170,6 +179,12 @@ export default function AdminPortal({
     page = <ContractsPage />
   } else if (requestedItem.href === '/admin/invoices') {
     page = <InvoicesPage />
+  } else if (requestedItem.href === '/admin/refunds') {
+    page = <RefundsPage />
+  } else if (requestedItem.href === '/admin/reports') {
+    page = <ReportsPage />
+  } else if (requestedItem.href === '/admin/audit-logs') {
+    page = <AuditLogsPage />
   } else if (requestedItem.href === '/admin/services') {
     page = <ServicesPage />
   } else if (requestedItem.href === '/admin/pricing') {
@@ -324,7 +339,18 @@ export default function AdminPortal({
                 </div>
               </div>
             )}
-            {page}
+            <Suspense
+              fallback={
+                <section className="portal-card admin-card">
+                  <div className="portal-loading-row">
+                    <span className="auth-gate-spinner" aria-hidden="true" />
+                    در حال بارگذاری صفحه...
+                  </div>
+                </section>
+              }
+            >
+              {page}
+            </Suspense>
           </main>
         </div>
         <footer className="admin-footer">

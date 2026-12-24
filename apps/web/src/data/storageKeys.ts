@@ -1,5 +1,6 @@
 export const STORAGE_KEYS = {
   theme: 'agency-theme',
+  /** Legacy local read-state key from before server notifications; kept only for cleanup. */
   notificationsRead: 'agency-notifications-read',
 } as const
 

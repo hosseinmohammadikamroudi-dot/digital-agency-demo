@@ -67,6 +67,85 @@ export type ContractEventType = (typeof CONTRACT_EVENT_TYPES)[number]
 export const ARTICLE_STATUSES = ['draft', 'review', 'published', 'archived'] as const
 export type ArticleStatus = (typeof ARTICLE_STATUSES)[number]
 
+export const PDF_STATUSES = ['none', 'pending', 'ready', 'failed', 'unavailable'] as const
+export type PdfStatus = (typeof PDF_STATUSES)[number]
+
+export const PDF_STATUS_LABELS: Record<PdfStatus, string> = {
+  none: 'تولید نشده',
+  pending: 'در حال آماده‌سازی',
+  ready: 'آماده',
+  failed: 'خطا در تولید',
+  unavailable: 'فقط HTML قابل چاپ',
+}
+
+export const REFUND_STATUSES = ['pending', 'approved', 'rejected'] as const
+export type RefundStatus = (typeof REFUND_STATUSES)[number]
+
+export const REFUND_STATUS_LABELS: Record<RefundStatus, string> = {
+  pending: 'در انتظار بررسی',
+  approved: 'تأییدشده',
+  rejected: 'ردشده',
+}
+
+export const NOTIFICATION_TYPES = [
+  'order_created',
+  'order_status',
+  'order_message',
+  'payment',
+  'invoice',
+  'contract',
+  'refund',
+  'system',
+] as const
+export type NotificationType = (typeof NOTIFICATION_TYPES)[number]
+
+export const ORDER_EVENT_TYPES = [
+  'order_created',
+  'status_changed',
+  'message_customer',
+  'message_studio',
+  'message_system',
+  'file_uploaded',
+  'payment_created',
+  'payment_paid',
+  'payment_failed',
+  'refund_requested',
+  'refund_approved',
+  'refund_rejected',
+  'invoice_issued',
+  'invoice_voided',
+  'contract_created',
+  'contract_sent',
+  'contract_signed',
+  'contract_cancelled',
+  'document_generated',
+  'document_failed',
+] as const
+export type OrderEventType = (typeof ORDER_EVENT_TYPES)[number]
+
+export const ORDER_EVENT_LABELS: Record<OrderEventType, string> = {
+  order_created: 'ثبت سفارش',
+  status_changed: 'تغییر وضعیت سفارش',
+  message_customer: 'پیام مشتری',
+  message_studio: 'پیام استودیو',
+  message_system: 'پیام سیستمی',
+  file_uploaded: 'بارگذاری فایل',
+  payment_created: 'ثبت پرداخت',
+  payment_paid: 'تأیید پرداخت',
+  payment_failed: 'ناموفق‌شدن پرداخت',
+  refund_requested: 'درخواست بازپرداخت',
+  refund_approved: 'تأیید بازپرداخت',
+  refund_rejected: 'رد درخواست بازپرداخت',
+  invoice_issued: 'صدور فاکتور',
+  invoice_voided: 'ابطال فاکتور',
+  contract_created: 'ایجاد قرارداد',
+  contract_sent: 'ارسال قرارداد برای امضا',
+  contract_signed: 'امضای قرارداد',
+  contract_cancelled: 'لغو قرارداد',
+  document_generated: 'تولید سند',
+  document_failed: 'خطا در تولید سند',
+}
+
 export const PERMISSIONS = [
   'dashboard',
   'customers',
@@ -78,6 +157,8 @@ export const PERMISSIONS = [
   'content',
   'contracts',
   'invoices',
+  'refunds',
+  'reports',
   'roles',
   'users',
   'settings',
@@ -95,6 +176,8 @@ export const PERMISSION_LABELS: Record<Permission, string> = {
   content: 'محتوا',
   contracts: 'قراردادها',
   invoices: 'فاکتورها',
+  refunds: 'بازپرداخت‌ها',
+  reports: 'گزارش‌ها',
   roles: 'نقش‌ها و دسترسی‌ها',
   users: 'کاربران',
   settings: 'تنظیمات',

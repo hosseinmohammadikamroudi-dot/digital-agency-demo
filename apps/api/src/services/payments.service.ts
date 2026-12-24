@@ -1,15 +1,19 @@
 import type { Order, PaymentCreateInput, PaymentCreateResponse } from '@agency/shared'
-import { and, eq } from 'drizzle-orm'
+import { and, eq, inArray } from 'drizzle-orm'
 import type { AppConfig } from '../config/env'
-import { orderMessages, payments, type OrderRow } from '../db/schema'
+import { orderMessages, payments, type OrderRow, type PaymentRow as PaymentTableRow } from '../db/schema'
 import { BadRequestError, ConflictError, NotFoundError, ServiceUnavailableError } from '../lib/errors'
 import type { AuthContext } from './auth.service'
 import type { AppDeps } from './context'
-import { ensureInvoiceDocument, issueInvoiceForOrderTx } from './invoice.service'
+import { writeAuditLog } from './audit.service'
+import type { RequestMeta } from './auth.service'
+import { generateInvoiceDocumentForJob, issueInvoiceForOrderTx } from './invoice.service'
+import { notifyAdmins, notifyOrderCustomer } from './notifications.service'
+import { insertOrderEvent, publishOrderEvent, recordOrderEvent } from './order-events.service'
 import { findOrderById, findOrderForAuth, loadOrderDto, toPaymentDto } from './orders.service'
 import type { PaymentGatewayId } from '../providers/payment'
 
-type PaymentRow = typeof payments.$inferSelect
+type PaymentRow = PaymentTableRow
 
 function buildWebRedirect(config: AppConfig, pathname: string, params: Record<string, string>): string {
   const url = new URL(pathname, config.PUBLIC_WEB_URL)
@@ -52,10 +56,10 @@ export async function createOrderPayment(
   const provider: PaymentGatewayId | 'manual' =
     input.provider ?? (deps.paymentGateways.zarinpal ? 'zarinpal' : deps.paymentGateways.idpay ? 'idpay' : 'manual')
   const paidRows = await deps.db
-    .select({ amount: payments.amount })
+    .select({ amount: payments.amount, refundedAmount: payments.refundedAmount })
     .from(payments)
-    .where(and(eq(payments.orderId, order.id), eq(payments.status, 'paid')))
-  const paidTotal = paidRows.reduce((sum, row) => sum + Number(row.amount), 0)
+    .where(and(eq(payments.orderId, order.id), inArray(payments.status, ['paid', 'refunded'])))
+  const paidTotal = paidRows.reduce((sum, row) => sum + Number(row.amount) - Number(row.refundedAmount), 0)
   const due = Math.max(0, Number(order.total) - paidTotal)
   if (due <= 0) {
     throw new ConflictError('order_already_paid', 'این سفارش قبلاً به‌طور کامل پرداخت شده است.')
@@ -73,6 +77,19 @@ export async function createOrderPayment(
       .insert(payments)
       .values({ orderId: order.id, amount, provider: 'manual', status: 'pending' })
       .returning()
+    await recordOrderEvent(deps, {
+      orderId: order.id,
+      type: 'payment_created',
+      actorUserId: auth.user.id,
+      metadata: { paymentId: payment.id, amount, provider: 'manual', status: 'pending' },
+    }).catch(() => null)
+    await notifyAdmins(deps, 'orders', {
+      type: 'payment',
+      title: 'پرداخت دستی در انتظار تأیید',
+      body: `پرداخت دستی ${new Intl.NumberFormat('fa-IR').format(amount)} تومانی برای سفارش ${order.code} ثبت شد.`,
+      href: '/admin/orders',
+      metadata: { orderId: order.id, orderCode: order.code, paymentId: payment.id },
+    }).catch(() => null)
     return { payment: toPaymentDto(payment), paymentUrl: null }
   }
 
@@ -103,6 +120,13 @@ export async function createOrderPayment(
     })
     .returning()
 
+  await recordOrderEvent(deps, {
+    orderId: order.id,
+    type: 'payment_created',
+    actorUserId: auth.user.id,
+    metadata: { paymentId: payment.id, amount, provider, status: 'pending' },
+  }).catch(() => null)
+
   return { payment: toPaymentDto(payment), paymentUrl: result.paymentUrl }
 }
 
@@ -113,7 +137,7 @@ async function finalizePaymentSuccess(
   refId: string | undefined,
 ): Promise<void> {
   const now = new Date()
-  const invoiceResult = await deps.db.transaction(async (tx) => {
+  const result = await deps.db.transaction(async (tx) => {
     const [updatedPayment] = await tx
       .update(payments)
       .set({
@@ -134,16 +158,67 @@ async function finalizePaymentSuccess(
       sender: 'system',
       body: `پرداخت به مبلغ ${amountLabel} تومان با موفقیت ثبت شد.${refId ? ` کد پیگیری: ${refId}` : ''} فاکتور ${issued.invoice.number} صادر شد.`,
     })
-    return issued
+
+    const eventRows = [
+      await insertOrderEvent(tx, {
+        orderId: order.id,
+        type: 'payment_paid',
+        metadata: {
+          paymentId: payment.id,
+          amount: Number(payment.amount),
+          provider: payment.provider,
+          receipt: refId ?? null,
+        },
+      }),
+    ]
+    if (issued.created) {
+      eventRows.push(
+        await insertOrderEvent(tx, {
+          orderId: order.id,
+          type: 'invoice_issued',
+          metadata: {
+            invoiceId: issued.invoice.id,
+            number: issued.invoice.number,
+            amount: Number(issued.invoice.amount),
+          },
+        }),
+      )
+    }
+    return { issued, eventRows }
   })
 
-  if (invoiceResult?.needsDocument) {
-    await ensureInvoiceDocument(deps, invoiceResult.invoice).catch(() => null)
+  if (!result) return
+  for (const eventRow of result.eventRows) {
+    await publishOrderEvent(deps, eventRow)
+  }
+  await notifyOrderCustomer(deps, order.id, {
+    type: 'payment',
+    title: 'پرداخت با موفقیت ثبت شد',
+    body: `پرداخت ${new Intl.NumberFormat('fa-IR').format(Number(payment.amount))} تومانی سفارش ${order.code} تأیید شد.`,
+    href: `/account/orders/${order.id}`,
+    metadata: { orderId: order.id, orderCode: order.code, paymentId: payment.id },
+  }).catch(() => null)
+  if (result.issued.needsDocument) {
+    await generateInvoiceDocumentForJob(deps, result.issued.invoice, result.issued.documentJobId).catch(() => null)
   }
 }
 
-async function markPaymentFailed(deps: AppDeps, payment: PaymentRow): Promise<void> {
+async function markPaymentFailed(deps: AppDeps, payment: PaymentRow, order: OrderRow | null): Promise<void> {
   await deps.db.update(payments).set({ status: 'failed' }).where(eq(payments.id, payment.id))
+  if (order) {
+    await recordOrderEvent(deps, {
+      orderId: order.id,
+      type: 'payment_failed',
+      metadata: { paymentId: payment.id, provider: payment.provider, amount: Number(payment.amount) },
+    }).catch(() => null)
+    await notifyOrderCustomer(deps, order.id, {
+      type: 'payment',
+      title: 'پرداخت ناموفق بود',
+      body: `پرداخت سفارش ${order.code} انجام نشد. می‌توانید دوباره تلاش کنید.`,
+      href: `/account/orders/${order.id}`,
+      metadata: { orderId: order.id, orderCode: order.code, paymentId: payment.id },
+    }).catch(() => null)
+  }
 }
 
 async function findPaymentByAuthority(
@@ -175,7 +250,7 @@ export async function handleZarinpalCallback(
     return successRedirect(config, order, payment.receipt ?? undefined)
   }
   if (query.Status !== 'OK') {
-    await markPaymentFailed(deps, payment)
+    await markPaymentFailed(deps, payment, order)
     return failureRedirect(config, order, 'cancelled')
   }
 
@@ -192,7 +267,7 @@ export async function handleZarinpalCallback(
       orderCode: order.code,
     })
     if (!verification.ok) {
-      await markPaymentFailed(deps, payment)
+      await markPaymentFailed(deps, payment, order)
       return failureRedirect(config, order, 'verify_failed')
     }
     await finalizePaymentSuccess(deps, payment, order, verification.refId)
@@ -225,7 +300,7 @@ export async function handleIdpayCallback(
     return successRedirect(config, order, payment.receipt ?? undefined)
   }
   if (query.status !== '100' && query.status !== '101') {
-    await markPaymentFailed(deps, payment)
+    await markPaymentFailed(deps, payment, order)
     return failureRedirect(config, order, 'cancelled')
   }
 
@@ -242,7 +317,7 @@ export async function handleIdpayCallback(
       orderCode: order.code,
     })
     if (!verification.ok) {
-      await markPaymentFailed(deps, payment)
+      await markPaymentFailed(deps, payment, order)
       return failureRedirect(config, order, 'verify_failed')
     }
     const refId = verification.refId ?? query.track_id
@@ -258,6 +333,7 @@ export async function confirmManualPayment(
   auth: AuthContext,
   orderId: string,
   paymentId: string,
+  meta: RequestMeta = {},
 ): Promise<Order> {
   const order = await findOrderForAuth(deps, auth, orderId)
   const [payment] = await deps.db
@@ -280,6 +356,15 @@ export async function confirmManualPayment(
 
   const receipt = `MANUAL-${payment.id.slice(0, 8).toUpperCase()}`
   await finalizePaymentSuccess(deps, payment, order, receipt)
+  await writeAuditLog(deps, {
+    actorUserId: auth.user.id,
+    action: 'order.payment_confirmed',
+    entityType: 'payment',
+    entityId: payment.id,
+    metadata: { orderId: order.id, amount: Number(payment.amount), receipt },
+    ip: meta.ip ?? null,
+    userAgent: meta.userAgent ?? null,
+  }).catch(() => null)
   const updated = await findOrderById(deps.db, order.id)
   if (!updated) {
     throw new NotFoundError('سفارش موردنظر پیدا نشد.')
